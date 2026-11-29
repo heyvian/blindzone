@@ -1,15 +1,16 @@
 import * as T from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
 
+import {vehicles,testSource,testChart} from './vehicles.mjs';
+
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
-const presets = {
-  'Cadillac Escalade': [6.5,4.8,10.17], 'Ford F150': [6.4,4.6,9.58],
-  'Ford Explorer': [6.1,4.2,8.42], 'Jeep Renegade': [5.6,3.9,7.08],
-  'GMC Terrain': [6,3.8,5.67], 'Honda Odyssey': [6.1,3.6,5.67], 'Toyota Camry': [5.8,2.8,3.25]
-};
+const presets = Object.fromEntries(vehicles.map(vehicle => [vehicle.name,vehicle]));
+const inch = value => value * .0254;
+let profile;
+let hoodFaces = [];
 const fields = [
-  ['width','Hood width',2,9], ['hood','Hood height',1,7], ['length','Hood length',1,9],
+  ['width','Hood width',2,9], ['hood','Front hood height',1,7], ['hoodRear','Rear hood height',1,7], ['length','Hood length',1,9],
   ['eyeHeight','Driver eye height',2,10], ['setback','Driver setback',2,12], ['offset','Driver offset',-4,4]
 ];
 const types = [
@@ -17,7 +18,7 @@ const types = [
   ['First grader',0x819bff,.9,3.8,1.6,2.2], ['Second grader',0x61dcfa,.95,4.2,1.7,2.3]
 ];
 const cell = .25;
-const probe = ft(2);
+const probe = inch(29);
 const sizes = {};
 let parked = [], tiles = [], sequence = [], seated = false, tally = false, driver = false;
 let azimuth = .66, altitude = .42, mode = '3d', stream, marks = [], session, hitSource, hit;
@@ -49,11 +50,13 @@ screen.prepend(renderer.domElement);
 screen.prepend($('video'));
 const ray = new T.Raycaster();
 const plane = new T.Plane(v(0,1,0),0);
-const material = (color, options={}) => new T.MeshStandardMaterial({color,...options});
+const material = (color, options={}) => new T.MeshStandardMaterial({color,side:T.DoubleSide,...options});
 const paint = material(0x54748e);
-const glass = material(0x243c50);
+const glass = material(0x36596e,{transparent:true,opacity:.62,depthWrite:false});
+const headlamp=material(0xe9f7ff);
+const tailLamp=material(0xeb3839);
+const alloy=material(0x9aa6ac);
 const rubber = material(0x172027);
-const stripe = material(0xd5fd69,{roughness:1});
 const tileSurface = material(0xd5fd69,{transparent:true,opacity:.56,depthWrite:false});
 const tileGeometry = new T.BoxGeometry(cell-.018,.009,cell-.018);
 const headGeometry = new T.SphereGeometry(1,12,8);
@@ -75,15 +78,16 @@ function clear(group) {
   group.clear();
 }
 function eye() { return v(sizes.offset,sizes.eyeHeight,-sizes.setback); }
-function hoodBox() {
-  return new T.Box3(v(-sizes.width/2,0,-sizes.length),v(sizes.width/2,sizes.hood,0));
-}
+const sightRay=new T.Ray();
+const intersection=v();
 function hidden(point) {
-  const origin = eye();
-  const direction = point.clone().sub(origin);
-  const distance = direction.length();
-  const hit = new T.Ray(origin,direction.normalize()).intersectBox(hoodBox(),v());
-  return hit !== null && hit.distanceTo(origin) < distance;
+  sightRay.origin.copy(eye());
+  sightRay.direction.copy(point).sub(sightRay.origin);
+  const distance=sightRay.direction.length();
+  sightRay.direction.normalize();
+  return hoodFaces.some(([a,b,c]) =>
+    sightRay.intersectTriangle(a,b,c,false,intersection) !== null &&
+    intersection.distanceToSquared(sightRay.origin) < distance*distance-1e-8);
 }
 function fullyHidden(x,z,piece) {
   return [x-piece.radius,x+piece.radius].every(edge =>
@@ -100,7 +104,7 @@ for (const [key,label,min,max] of fields) {
   const field = document.createElement('label');
   field.textContent = label+' (ft)';
   const input = document.createElement('input');
-  Object.assign(input,{id:key,type:'number',min,max,step:.01,required:true});
+  Object.assign(input,{id:key,type:'number',min,max,step:.001,required:true});
   input.addEventListener('change',() => {
     if (!input.validity.valid) {
       input.value = (sizes[key]/.3048).toFixed(2);
@@ -115,12 +119,16 @@ for (const [key,label,min,max] of fields) {
   $('fields').append(field);
 }
 function choose(name) {
-  const [width,hood,distance] = presets[name];
-  const setback = 7;
-  const eyeHeight = hood + setback*(hood-2)/distance;
-  const values = [width,hood,4.8,eyeHeight,setback,-width*.23];
+  profile=presets[name];
+  const {hoodWidth,hoodFront,hoodRear,hoodLength,eyeSetback,eyeOffset,cone}=profile;
+  const eyeHeight = cone ? Math.max(
+    29+(hoodFront-29)*(cone+eyeSetback)/cone,
+    29+(hoodRear-29)*(cone+eyeSetback)/(cone+hoodLength)
+  ) : Math.max(hoodFront,hoodRear)+13;
+  const values=[hoodWidth,hoodFront,hoodRear,hoodLength,eyeHeight,eyeSetback,-eyeOffset].map(value=>value/12);
+  showVehicleData();
   fields.forEach(([key],i) => {
-    $(key).value = values[i].toFixed(2);
+    $(key).value = values[i].toFixed(3);
     sizes[key] = ft(Number($(key).value));
   });
   $('preset').value = name;
@@ -131,25 +139,137 @@ $('preset').onchange = () => {
   else choose($('preset').value);
 };
 
+function sections(stations, mat, recordHood = false) {
+  const vertices = [];
+  const rings = stations.map(([depth,width,bottom,top]) => [
+    v(-width*.45,bottom,-depth),v(width*.45,bottom,-depth),
+    v(width*.5,bottom+(top-bottom)*.35,-depth),
+    v(width*.49,top-.035,-depth),v(width*.43,top,-depth),
+    v(-width*.43,top,-depth),v(-width*.49,top-.035,-depth),
+    v(-width*.5,bottom+(top-bottom)*.35,-depth)
+  ]);
+  function triangle(a,b,c) {
+    vertices.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z);
+    if(recordHood) hoodFaces.push([a,b,c]);
+  }
+  for(let i=0;i<rings.length-1;i++) {
+    for(let j=0;j<8;j++) {
+      const k=(j+1)%8;
+      triangle(rings[i][j],rings[i][k],rings[i+1][k]);
+      triangle(rings[i][j],rings[i+1][k],rings[i+1][j]);
+    }
+  }
+  for(let j=1;j<7;j++) {
+    triangle(rings[0][0],rings[0][j],rings[0][j+1]);
+    triangle(rings.at(-1)[0],rings.at(-1)[j],rings.at(-1)[j+1]);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geometry.computeVertexNormals();
+  const mesh=new T.Mesh(geometry,mat);
+  model.add(mesh);
+  return mesh;
+}
+
+function buildVehicle() {
+  const {width:w,hood:h,hoodRear:r,length:l}=sizes;
+  const bodyWidth=inch(profile.width);
+  const length=Math.max(inch(profile.length),l+.85);
+  const pickup=profile.body==='pickup';
+  const sedan=profile.body==='sedan';
+  const bodyHeight=Math.max(inch(profile.height),r+.24);
+  const diameter=inch(profile.tireDiameter);
+  const sill=Math.min(h*.5,diameter*.58);
+  const hoodWidth=w;
+  const cabinStart=l;
+  const cabinEnd=pickup?Math.min(length-.8,l+1.72):sedan?length*.77:length-.12;
+  const belt=Math.min(bodyHeight-.17,Math.max(r,h*.94));
+  paint.color.set(profile.color);
+  hoodFaces=[];
+  sections([[0,hoodWidth,sill,h],[l*.18,hoodWidth,sill,h+(r-h)*.18],
+    [l,hoodWidth,sill,r]],paint,true);
+  const tailTop=sedan?inch(37):pickup?inch(53):belt;
+  if(pickup) {
+    sections([[l,bodyWidth,sill,belt],[cabinEnd,bodyWidth,sill,belt]],paint);
+    sections([[cabinEnd,bodyWidth*.98,sill,tailTop-.23],[length,bodyWidth*.95,sill,tailTop-.23]],paint);
+    for(const sign of [-1,1]) box(model,.10,.22,length-cabinEnd,sign*(bodyWidth*.475-.05),tailTop-.11,-(cabinEnd+length)/2,paint);
+    box(model,bodyWidth*.93,.22,.10,0,tailTop-.11,-length+.05,paint);
+  } else {
+    sections([[l,bodyWidth,sill,belt],[length*.88,bodyWidth,sill,tailTop],
+      [length,bodyWidth*.92,sill,tailTop-.025]],paint);
+  }
+  const roofStart=cabinStart+Math.min((cabinEnd-cabinStart)*.32,profile.body==='van'?.52:.68);
+  const roofEnd=Math.max(roofStart+.08,cabinEnd-(cabinEnd-cabinStart)*profile.rearSlope);
+  sections([[cabinStart+.002,bodyWidth*.88,belt,belt+.045],
+    [roofStart,bodyWidth*.77,belt,bodyHeight-.055],
+    [roofEnd,bodyWidth*.77,belt,bodyHeight-.055],
+    [cabinEnd,bodyWidth*.86,belt,belt+.045]],glass);
+  sections([[roofStart,bodyWidth*.76,bodyHeight-.065,bodyHeight],
+    [roofEnd,bodyWidth*.76,bodyHeight-.065,bodyHeight]],paint);
+  const renegade = profile.name.includes('Renegade');
+  const escalade = profile.name.includes('Escalade');
+  if(renegade) {
+    for(let i=-3;i<=3;i++) box(model,hoodWidth*.057,h*.16,.016,i*hoodWidth*.076,h*.84,.008,rubber);
+  } else {
+    box(model,hoodWidth*(escalade?.59:.53),h*(pickup?.29:.20),.016,0,h*.75,.008,rubber);
+    const bars=pickup || escalade ? 3 : 1;
+    for(let i=0;i<bars;i++) box(model,hoodWidth*.49,.013,.014,0,h*.70+i*.047,.023,alloy);
+  }
+  box(model,hoodWidth*.84,.08,.02,0,sill+.035,.01,rubber);
+  for(const sign of [-1,1]) {
+    if(renegade) {
+      const lamp=new T.Mesh(new T.CylinderGeometry(.072,.072,.017,22).rotateX(Math.PI/2),headlamp);
+      lamp.position.set(sign*hoodWidth*.369,h*.86,.009);
+      model.add(lamp);
+    } else {
+      box(model,hoodWidth*(escalade?.075:.16),escalade?.23:.067,.017,sign*hoodWidth*.36,h*.85,.009,headlamp);
+    }
+    box(model,.18,.10,.09,sign*bodyWidth*.395,tailTop-.09,-length+.04,tailLamp);
+    box(model,.15,.104,.19,sign*bodyWidth*.507,belt+.08,-cabinStart-.19,paint);
+    const width=diameter*.34;
+    for(const axle of [profile.frontAxle,profile.frontAxle+profile.wheelbase]) {
+      const x=sign*(bodyWidth/2-width/2);
+      const y=diameter/2;
+      const z=-inch(axle);
+      const tire=new T.Mesh(new T.CylinderGeometry(y,y,width,24).rotateZ(Math.PI/2),rubber);
+      const hub=new T.Mesh(new T.CylinderGeometry(y*.63,y*.63,width+.008,16).rotateZ(Math.PI/2),alloy);
+      tire.position.set(x,y,z);
+      hub.position.copy(tire.position);
+      model.add(tire,hub);
+    }
+  }
+}
+
+function blindDistance(height) {
+  const x=sizes.offset;
+  if(!hidden(v(x,height,.002))) return 0;
+  if(hidden(v(x,height,9))) return Infinity;
+  let near=0,far=9;
+  for(let i=0;i<16;i++) {
+    const middle=(near+far)/2;
+    if(hidden(v(x,height,middle))) near=middle;
+    else far=middle;
+  }
+  return far;
+}
+
+function showVehicleData() {
+  const {length,width,height,wheelbase,source,cone}=profile;
+  $('specs').textContent = [length,width,height].join(' × ')+' in (length × width × height) · '+wheelbase+' in wheelbase';
+  $('specSource').href=source;
+  $('testSource').href=testSource;
+  $('testChart').href=testChart;
+  $('relatedStudy').hidden = !profile.name.includes('Suburban');
+  $('testResult').textContent=cone
+    ? 'WTHR model-line reference · '+Math.floor(cone/12)+' ft '+cone%12+' in to see a 29 in cone with the driver seated normally.'
+    : 'No cone distance is used to calibrate this preset. The sightline is estimated from the model geometry.';
+}
+
 function rebuild(reset, realign = true) {
   clear(model);
   clear(board);
   tiles = [];
-  const {width:w,hood:h,length:l} = sizes;
-  box(model,w,h*.72,l,0,h*.64,-l/2,paint);
-  box(model,w*.98,.13,.19,0,h*.32,.015,glass);
-  for (const sign of [-1,1]) {
-    box(model,w*.26,.14,.025,sign*w*.34,h*.71,.015,stripe);
-    for (const z of [-l*.53,-l-2.2]) {
-      const tire = new T.Mesh(new T.CylinderGeometry(.37,.37,.24,21).rotateZ(Math.PI/2),rubber);
-      tire.position.set(sign*w*.43,.37,z);
-      model.add(tire);
-    }
-  }
-  box(model,w,h*.72,2.75,0,h*.64,-l-1.375,paint);
-  box(model,w*.86,.52,1.65,0,h+.22,-l-1.12,glass);
-  box(model,w*.9,.11,1.72,0,h+.53,-l-1.12,paint);
-  const theoretical = sizes.eyeHeight > h ? sizes.setback*(h-probe)/(sizes.eyeHeight-h) : Infinity;
+  buildVehicle();
   const depth = 9;
   for (let z=cell/2; z<depth; z+=cell) {
     for (let x=-3; x<=3; x+=cell) {
@@ -160,12 +280,10 @@ function rebuild(reset, realign = true) {
       tiles.push({x,z});
     }
   }
-  const extendsPastBoard = hidden(v(sizes.offset,probe,9));
-  $('distance').textContent = extendsPastBoard
-    ? 'A 2 ft silhouette remains hidden beyond the 29.5 ft board.'
-    : Number.isFinite(theoretical) && theoretical > 0 && hidden(v(sizes.offset,probe,.01))
-      ? 'A 2 ft silhouette directly ahead of the driver stays hidden for about '+(theoretical/.3048).toFixed(1)+' ft.'
-      : 'The hood does not create a 2 ft-high blind zone directly ahead of the driver.';
+  const distance=blindDistance(probe);
+  $('distance').textContent=distance===Infinity
+    ? 'In this setup a 29 in target stays hidden beyond the 29.5 ft board.'
+    : 'Modeled blind zone for a 29 in target directly ahead · '+(distance/.3048).toFixed(1)+' ft';
   if(reset) resetGame();
   if (mode === 'camera' && marks.length === 2) alignCamera();
   if (mode === 'xr' && session && reset && realign) restartAlignment();
@@ -274,6 +392,7 @@ function setView() {
     camera.position.set(distance*Math.sin(azimuth)*Math.cos(altitude),distance*Math.sin(altitude),distance*Math.cos(azimuth)*Math.cos(altitude));
     camera.lookAt(0,.42,.35);
   }
+  glass.visible = !driver;
   camera.updateMatrixWorld();
 }
 $('driver').onclick = () => {
@@ -448,7 +567,7 @@ $('scan').onclick = async () => {
       say('No vehicle found. Choose a preset or enter your measurements.');
       return;
     }
-    choose(vehicle.class==='truck'?'Ford F150':'Toyota Camry');
+    choose(vehicle.class==='truck'?'2019 Ford F-150 SuperCrew':'2014 Toyota Camry');
     restartAlignment();
     say('Suggested a '+vehicle.class+' preset. For SUVs, select the closest SUV preset. Then mark the two hood corners.');
   } catch {
@@ -562,7 +681,7 @@ function resize() {
   setView();
 }
 new ResizeObserver(resize).observe(screen);
-choose('Cadillac Escalade');
+choose('2016 Cadillac Escalade');
 setMode('3d');
 resize();
 renderer.setAnimationLoop((time,frame) => {
