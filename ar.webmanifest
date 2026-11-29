@@ -1,0 +1,18 @@
+{
+  "id": "./ar.html",
+  "start_url": "./ar.html",
+  "scope": "./",
+  "name": "The Blind Zone — 3D & AR",
+  "short_name": "Blind Zone",
+  "display": "standalone",
+  "background_color": "#141a20",
+  "theme_color": "#141a20",
+  "icons": [
+    {
+      "src": "./ar-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
