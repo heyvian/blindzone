@@ -100,6 +100,12 @@ export function makeProp(kind,paint=coral,scale=1) {
       round(coral,-.059,.036,.025,.025,.002,.022);
       round(blue,.058,.036,-.023,.023,.002,.027);
       for(let i=0;i<3;i++)block(0x968371,.057,.035,.014+i*.013,.058,.002,.003);
+      const page=new T.Group();
+      page.position.set(0,.039,0);
+      block(cream,.049,0,0,.100,.0028,.146,page);
+      round(coral,.054,.002,.021,.019,.001,.024,page);
+      group.add(page);
+      group.userData.detail=page;
       break;
     }
     case 'chalk':
@@ -107,10 +113,14 @@ export function makeProp(kind,paint=coral,scale=1) {
         .rotateZ(Math.PI/2+i*.17);
       mesh(ring,paint,0,.003,.047,.055,.047,.005).rotateX(-Math.PI/2);
       break;
+    case 'chalk-stick':
+      cylinder(paint,0,.023,0,.009,.047,.009).rotation.z=-.22;
+      break;
     case 'blocks':
       block(paint,-.065,.035,.01,.097,.070,.085).rotateY(.18);
       block(gold,.062,.030,-.034,.089,.060,.086).rotateY(-.36);
-      block(mint,-.067,.093,.013,.069,.046,.066).rotateY(-.09);
+      group.userData.detail=block(mint,-.067,.093,.013,.069,.046,.066);
+      group.userData.detail.rotation.y=-.09;
       break;
     case 'dinosaur':
       round(paint,0,.071,-.011,.045,.041,.073);

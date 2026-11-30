@@ -111,14 +111,14 @@ export function support(kind,nx,ny,nz) {
   for(const [y,w,d,z] of contours[kind])far=Math.max(far,ny*y+nz*z+Math.hypot(nx*w,nz*d));
   return far;
 }
-function hairMesh(head,style,type,features) {
+function hairMesh(scalp,style,type,features) {
   const key=['hair',type,features,style].join(':');if(models.has(key))return models.get(key);
   const xyz=[],uv=[],index=[],w=40,h=12;
   for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
     const a=i*2*Math.PI/w,front=Math.cos(a),u=j/h;
     const fringe=style===0?.082*Math.sin(a*3+.5):style===1?.060*Math.sin(a*8):style===5?.10*Math.cos(a*2):.038*Math.cos(a*5);
     const end=(style>=5?1.66:1.49)-.50*front+fringe;
-    const lat=u*end,y=1.018*Math.cos(lat),[x,z]=scalpPoint(head,y,i);
+    const lat=u*end,y=1.018*Math.cos(lat),[x,z]=scalp(y,i);
     const lift=(style===1?.062:.033)+.013*Math.sin(a*(style===1?14:9)+u*13);
     xyz.push(x+Math.sin(a)*lift*Math.sin(lat),y+.036+lift*Math.cos(lat),z+front*lift*Math.sin(lat));
     uv.push(i/w,1-u);
@@ -143,15 +143,69 @@ export function hairLocks(style){
 }
 const glassesRim=new T.TorusGeometry(1,.10,7,24);
 glassesRim.userData.reusable=true;
+function cartoonFace(g,skin,hair,eyes,expression,glasses,features){
+  const squash=[.92,.97,.89,1][features%4];
+  const head=new T.Mesh(loft('head'),skin);
+  head.scale.set(squash,1,.90);
+  g.add(head);
+  function profileAt(y){
+    const rings=contours.head;
+    const i=rings.findIndex(ring=>ring[0]>=y);
+    const b=rings[i<0?rings.length-1:Math.max(1,i)],a=rings[rings.indexOf(b)-1];
+    const t=T.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);
+    return [T.MathUtils.lerp(a[1],b[1],t)*squash,T.MathUtils.lerp(a[2],b[2],t)*.90,T.MathUtils.lerp(a[3],b[3],t)*.90];
+  }
+  function frontAt(x,y){
+    const [w,d,z]=profileAt(y);
+    return z+d*Math.sqrt(Math.max(0,1-(x/w)**2));
+  }
+  const y=.11,spacing=[.288,.323,.302,.313][features%4];
+  eyes.position.y=y;
+  for(const side of [-1,1]){
+    const x=side*spacing,z=frontAt(x,y);
+    const smiling=expression==='laughing';
+    dot(eyes,pupil,x,0,z+.008,.071,smiling?.062:.092,.032).rotation.y=side*.27;
+    dot(eyes,white,x-.014,.023,z+.033,.017,.017,.011);
+    const brow=dot(g,hair,x,y+.177,frontAt(x,y+.177)+.013,.094,.022,.027);
+    brow.rotation.z=side*(expression==='worried'?-.25:.12);
+    dot(g,skin,side*squash*.897,-.097,-.053,.122,.166,.097);
+    if(glasses){
+      const rim=new T.Mesh(glassesRim,hair);
+      rim.position.set(x,y,z+.068);rim.scale.set(.153,.128,.10);g.add(rim);
+    }
+  }
+  if(glasses)dot(g,hair,0,y+.023,frontAt(0,y)+.018,.153,.014,.019);
+  const noseY=-.094,noseWidth=[.092,.114,.104,.119][features%4];
+  dot(g,skin,0,noseY,frontAt(0,noseY)+.002,noseWidth,.081,.078);
+  const sign=expression==='worried'?-1:1;
+  const breadth=expression==='laughing'?.141:.107;
+  const key=['smile',features,expression].join(':');
+  if(!models.has(key)){
+    const curve=new T.CatmullRomCurve3([-1,-.50,0,.50,1].map(step=>{
+      const x=step*breadth,y=-.366+sign*.041*step*step;
+      return new T.Vector3(x,y,frontAt(x,y)+.005);
+    }));
+    const smile=new T.TubeGeometry(curve,12,.012,6);
+    smile.userData.reusable=true;models.set(key,smile);
+  }
+  g.add(new T.Mesh(models.get(key),pupil));
+  return (y,i)=>{
+    const [w,d,z]=profileAt(y),angle=i*Math.PI/20;
+    return [w*Math.sin(angle),z+d*Math.cos(angle)];
+  };
+}
 export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false,glasses=false,features=0,type=3}){
   const g=new T.Group();g.scale.setScalar(r);parent.add(g);
-  const head=headShape(type,features,adult,expression);
-  g.add(new T.Mesh(head.geometry,headMaterial(skin)));
-  const cap=new T.Mesh(hairMesh(head,style,adult?'adult':type,features),hair);g.add(cap);
+  const eyes=new T.Group();g.add(eyes);
+  // Keep children's faces illustrated. The anatomy below the head still uses
+  // real proportions and joint lengths. The adult driver has a separate face.
+  const head=adult?headShape(type,features,true,expression):null;
+  const scalp=head?(y,index)=>scalpPoint(head,y,index):cartoonFace(g,skin,hair,eyes,expression,glasses,features);
+  const cap=new T.Mesh(hairMesh(scalp,style,adult?'adult':'child',features),hair);g.add(cap);
   if(style===1){
     for(let ring=0;ring<3;ring++)for(let i=0;i<20;i++){
       const index=(i*2+ring)%40,lat=.30+ring*.25;
-      const y=Math.cos(lat),[x,z]=scalpPoint(head,y,index);
+      const y=Math.cos(lat),[x,z]=scalp(y,index);
       dot(g,hair,x,y+.046,z,.107,.106+.018*Math.sin(i*2.4),.108);
     }
   }
@@ -159,7 +213,8 @@ export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='ne
     const lock=dot(g,hair,x,y,z,w,h,d);
     lock.rotation.z=x*.12;
   }
-  const eyes=new T.Group();g.add(eyes);
+  if(!head)return eyes;
+  g.add(new T.Mesh(head.geometry,headMaterial(skin)));
   const [x,y,z,rx,ry,rz]=head.eye;
   eyes.position.y=y;
   for(const s of [-1,1]){

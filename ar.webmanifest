@@ -5,14 +5,12 @@
   "name": "The Blind Zone — 3D & AR",
   "short_name": "Blind Zone",
   "display": "standalone",
-  "background_color": "#141a20",
-  "theme_color": "#141a20",
+  "background_color": "#192a24",
+  "theme_color": "#192a24",
   "icons": [
-    {
-      "src": "./ar-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    }
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "./ar-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

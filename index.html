@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f1eee3">
 <meta name="description" content="Forward visibility optional. The driver is late. The kids are playing. How many can fit right in front of the parked car before the driver spots them?">
+<link rel="icon" href="./favicon.png" sizes="32x32" type="image/png">
+<link rel="icon" href="./ar-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="manifest" href="./ar.webmanifest">
 <link rel="stylesheet" href="./street.css">
 <title>The Blind Zone — A street visibility game</title>
@@ -12,7 +15,7 @@
 <body>
 <main>
 <header class="mast">
-  <div class="identity"><span class="mark" aria-hidden="true"></span><h1>The Blind Zone</h1></div>
+  <div class="identity"><img class="mark" src="./ar-icon.svg" alt="" width="38" height="38"><h1>The Blind Zone</h1></div>
   <nav aria-label="On this page"><a class="nav-play" href="#play">Play</a><a href="#evidence">The real story <span aria-hidden="true">↘</span></a></nav>
 </header>
 <div class="intro">
@@ -103,6 +106,24 @@
 </div>
 <section class="evidence" id="evidence" aria-labelledby="research-title">
   <div class="section-head"><h2 id="research-title">Research &amp; reporting</h2><a href="#play">Back to the game ↑</a></div>
+  <figure class="sightline-figure">
+    <svg id="researchSightline" viewBox="0 0 640 180" role="img" aria-labelledby="sightlineTitle sightlineDescription">
+      <title id="sightlineTitle">Front blind zone in side view</title>
+      <desc id="sightlineDescription">The hood blocks the driver’s sightline to the ground immediately ahead.</desc>
+      <path id="sightGround" class="sight-ground"/>
+      <path id="sightWedge" class="sight-wedge"/>
+      <path id="sightBody" class="sight-body"/>
+      <g id="sightChild" class="sight-child" aria-hidden="true">
+        <circle cx="0" cy="-84" r="13"/>
+        <path d="M-13-68q13-6 26 0l2 33h-6L9 0H2L0-29-2 0h-7l-1-35h-5z"/>
+      </g>
+      <path id="sightRay" class="sight-ray"/>
+      <circle id="sightEye" r="5" class="sight-eye"/>
+      <text id="sightEyeLabel" class="sight-label">Driver’s eye</text>
+      <text id="sightWedgeLabel" class="sight-label sight-wedge-label">Blind zone</text>
+    </svg>
+    <figcaption id="sightlineCaption">The hood hides the strip of ground beneath the driver’s sightline.</figcaption>
+  </figure>
   <div class="sources-grid">
     <article class="study"><p class="source-name">U.S. DOT Volpe Center &amp; IIHS · 2025</p><h3>What the driver could see</h3>
       <p>Researchers measured the visible ground in a 10 m semicircle ahead of the driver. The visible share for the Chevrolet Suburban fell by half from the 2000 model to the 2023 model.</p>

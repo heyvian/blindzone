@@ -10,6 +10,7 @@ import {buildCoachwork,outdoorReflections} from './coachwork.mjs';
 import {bodyPart,faceFeatures,hairLocks,support as shapeSupport,contours as bodyContours} from './people.mjs';
 import {makePlacementEffects,makeYardDressing} from './play-effects.mjs';
 import {makeProp,propSizes,waterDrops} from './play-props.mjs';
+import {floorGrip,heldGrip,playStep,reachBudget,twoHands} from './play-choreography.mjs';
 import {makeStreetProps} from './street-props.mjs';
 import {createDeparture} from './departure.mjs';
 
@@ -209,7 +210,7 @@ function jointAt(actor,world){
 function toyPoint(actor){
   const p=actor.piece,b=p.bucket;
   return atJoint(actor,b?v(b.x,p.bottom+b.height+b.radius*b.lean*.74,b.z):
-    v(0,p.bottom+(p.propHeight??.05)*.77,p.toyZ));
+    v(p.toyX,p.bottom+(p.propHeight??.05)*.77,p.toyZ));
 }
 function groupActor(piece,target,original=null){
   return {piece,target,original,parts:solidParts(target,piece)};
@@ -289,7 +290,8 @@ function buildPlaygroup(host,piece){
   if(!old&&!bucket){
     lead=retargetHands(lead,[null,goal]);bases[0]=lead;
     // Pin the shared toy to the handoff point for every member of this group.
-    lead.piece.toyZ=jointAt(lead,goal).z;
+    const localToy=jointAt(lead,goal);
+    lead.piece.toyX=localToy.x;lead.piece.toyZ=localToy.z;
   }
   const baseTurn=lead.target.turn;
   const prefs=piece.pose===3?[3,2]:[2,3];
@@ -416,6 +418,47 @@ function blindDistance(height) {
   const start=forwardCeiling(0);
   if(!Number.isFinite(start) || height>=start)return 0;
   return forwardSlope<0?(height-start)/forwardSlope:Infinity;
+}
+// The reporting graphic shares the selected car's eye point and sightline
+// with the board. Its limits keep very long custom measurements legible.
+function updateResearchSightline(){
+  const visibleAt=blindDistance(0),edge=Math.min(12,visibleAt);
+  const back=-Math.max(inch(profile.length),sizes.setback+.40);
+  const roof=Math.max(inch(profile.height),sizes.hoodRear+.23);
+  const end=Math.max(1.35,edge)+.38;
+  const scale=Math.min(588/(end-back),104/Math.max(roof,sizes.eyeHeight));
+  const left=(640-(end-back)*scale)/2;
+  const x=z=>left+(z-back)*scale,y=h=>145-h*scale;
+  const at=(z,h)=>x(z).toFixed(1)+' '+y(h).toFixed(1);
+  const line=(id,path)=>$(id).setAttribute('d',path);
+  line('sightGround','M24 145H616');
+  const tip=forwardCeiling(0);
+  const edgeY=Number.isFinite(tip)?Math.max(0,Math.min(sizes.eyeHeight,forwardCeiling(edge))):0;
+  $('sightWedge').setAttribute('visibility',edge>.01?'visible':'hidden');
+  line('sightWedge','M'+at(0,0)+'L'+at(0,Math.max(0,tip))+'L'+at(edge,edgeY)+'L'+at(edge,0)+'Z');
+  const cowl=-sizes.length,hoodTop=Math.max(.18,sizes.hood),axle=-inch(profile.frontAxle);
+  const wheelbase=inch(profile.wheelbase),wheel=Math.min(.42,inch(profile.tireDiameter)*.5);
+  const cabBack=profile.body==='pickup'?back+(0-back)*.32:back+.51;
+  const cabFront=Math.min(cowl-.13,Math.max(cabBack+.48,-sizes.setback+.13));
+  const tail=profile.body==='suv'||profile.body==='van'?roof*.78:sizes.hoodRear*.89;
+  const topNear=roof-(profile.body==='van'?.09:.04);
+  const body=[at(back,.17),at(back,tail),at(cabBack,roof),at(cabFront,topNear),
+    at(cowl,sizes.hoodRear),at(0,hoodTop),at(0,.19)];
+  const wheels=[axle,axle-wheelbase].map(z=>'M'+at(z-wheel,wheel)+'a'+wheel*scale+' '+wheel*scale+
+    ' 0 1 0 '+(2*wheel*scale)+' 0a'+wheel*scale+' '+wheel*scale+' 0 1 0 '+(-2*wheel*scale)+' 0');
+  line('sightBody','M'+body.join('L')+'Z'+wheels.join(''));
+  line('sightRay','M'+at(-sizes.setback,sizes.eyeHeight)+'L'+at(edge,edgeY));
+  const childZ=edge*.29,childHeight=.86;
+  $('sightChild').setAttribute('visibility',edge>.78&&forwardCeiling(childZ)>=childHeight?'visible':'hidden');
+  $('sightChild').setAttribute('transform','translate('+at(childZ,0)+') scale('+(childHeight*scale/100)+')');
+  const eyeX=x(-sizes.setback),eyeY=y(sizes.eyeHeight);
+  $('sightEye').setAttribute('cx',eyeX);$('sightEye').setAttribute('cy',eyeY);
+  $('sightEyeLabel').setAttribute('x',eyeX-5);$('sightEyeLabel').setAttribute('y',eyeY-11);
+  $('sightWedgeLabel').setAttribute('x',x(edge*.39));$('sightWedgeLabel').setAttribute('y',169);
+  $('sightWedgeLabel').setAttribute('visibility',edge*scale>=70?'visible':'hidden');
+  const distance=Number.isFinite(visibleAt)?(visibleAt/.3048).toFixed(1)+' ft':'beyond the diagram';
+  $('sightlineCaption').textContent=profile.name+' · Ground first visible '+distance+
+    (Number.isFinite(visibleAt)?' in front of the hood.':'.');
 }
 
 function showVehicleData() {
@@ -696,6 +739,7 @@ function rebuild(reset, realign = true) {
   clear(board);
   buildVehicle();
   drawWedge();
+  updateResearchSightline();
   buildCabin();
   syncView();
   const formatDistance=distance=>distance===Infinity?'over 29.5 ft':(distance/.3048).toFixed(1)+' ft';
@@ -712,7 +756,7 @@ const activities=[
     ['plane','flying a paper plane'],['blaster','aiming a water blaster']],
   [['bucket','splashing in a bucket'],['ball','scooping up a ball'],['truck','picking up a toy truck'],['pinecone','collecting a pinecone']],
   [['chalk','drawing with chalk'],['blocks','stacking blocks'],['book','looking at a picture book'],
-    ['doll','rocking a doll'],['boat','floating a toy boat'],['plane','swooshing a plane'],['blaster','spraying water']],
+    ['doll','rocking a doll'],['boat','sailing a toy boat'],['plane','swooshing a plane'],['blaster','spraying water']],
   [['truck','pushing a toy truck'],['dinosaur','walking a toy dinosaur'],['chalk','drawing with chalk'],
     ['book','looking at a picture book'],['doll','playing with a doll'],['blaster','spraying water']],
   [['plane','swooshing a plane overhead'],['doll','lifting a doll overhead'],['book','holding a picture book overhead']]
@@ -809,8 +853,9 @@ function buildChild(person,pose,role) {
   const reaching=pose===1;
   const variant=person.variants?.[pose]??0;
   const [prop,label]=activities[pose][person.activities?.[pose]??0];
-  const activity={prop,label,held:pose===0||pose===4||((pose===2||pose===3)&&prop==='blaster')||
-    (pose===2&&(prop==='plane'||prop==='doll'))};
+  const activity={prop,label,held:pose===0||pose===4||
+    ((pose===2||pose===3)&&(prop==='blaster'||prop==='doll'))||(pose===2&&prop==='plane')};
+  const contact=floorGrip[prop]??[0,.048,0];
   const propScale=(prop==='ball'?.84:.82)+tall*.12;
   const stance=age<=2?[46,101,211]:age<=6?[57,111,207]:[67,121,202];
   let config=reaching
@@ -852,6 +897,8 @@ function buildChild(person,pose,role) {
   orb(pants,hip,hipWidth*.293,tall*.055,torsoDepth*.21,'pelvis');
   limb(skin,shoulder,head,headRadius*.34,headRadius*.36);
   orb(skin,head,headRadius*.98,headRadius*1.08,headRadius*.97,'head',{pitch:headPitch,yaw:headYaw,proxy:true});
+  orb(skin,headPoint(0,-headRadius*.094,headRadius*.865),
+    headRadius*.115,headRadius*.08,headRadius*.082,'nose',{proxy:true});
   orb(hair,headPoint(0,headRadius*.34,-headRadius*.08),headRadius*.90,headRadius*.82,headRadius*.90,'hairHull',{proxy:true});
   for(const [x,y,z,rx,ry,rz] of hairLocks(person.hairStyle)){
     orb(hair,headPoint(x*headRadius,y*headRadius,z*headRadius),
@@ -898,31 +945,38 @@ function buildChild(person,pose,role) {
       [elbow,wrist]=reachArm(socket,grip,v(side*.9,.03,.53),tall*.151,tall*.137);
     } else if(activity.held && pose!==3 && (side===1||prop==='binoculars')){
       const binoculars=prop==='binoculars';
-      const target=v(side*(binoculars?.037:w*.25),binoculars?head.y+.005:
-        shoulder.y-tall*(prop==='bubbles'?.035:prop==='plane'||prop==='blaster'?.062:.12),
+      const target=v(side*(binoculars?.039:w*.25),binoculars?head.y+headRadius*.11:
+        shoulder.y-tall*(prop==='plane'||prop==='blaster'?.062:.12),
       binoculars?head.z+headRadius*.85+.050:shoulder.z+tall*(prop==='blaster'?.213:.157));
+      if(prop==='bubbles')target.copy(headPoint(0,-headRadius*.366,headRadius*.79)).add(v(w*.109,-.059,.077));
       [elbow,wrist]=reachArm(socket,target,v(side*.78,-.53,-.32),tall*.151,tall*.137);
     } else if(bucket) {
       const ground=ankle.y-tall*.054;
       const grip=bucket.radius*.56;
-      const target=v(bucket.x+side*grip,
-        ground+bucket.height+bucket.radius*bucket.lean*.83,bucket.z-.01);
+      const target=side===1?v(bucket.x+bucket.radius*.21,ground+bucket.height+.014,bucket.z+.013):
+        v(bucket.x-grip,ground+bucket.height+bucket.radius*bucket.lean*.78,bucket.z-.01);
       [elbow,wrist]=reachArm(socket,target,v(side*.83,-.081,-.55),tall*.151,tall*.137);
     } else if(reaching){
-      const ground=ankle.y-tall*.054,h=propSizes[prop][1]*propScale;
-      const target=v(side*propSizes[prop][0]*propScale*.34,ground+h*.77,propZ-.033);
+      const ground=ankle.y-tall*.054;
+      const target=v(prop==='pinecone'&&side===-1?thigh.x:side*propSizes[prop][0]*propScale*.40,
+        prop==='pinecone'&&side===-1?knee.y+.033:ground+contact[1]*propScale+.011,
+        prop==='pinecone'&&side===-1?knee.z-.026:propZ+contact[2]*propScale);
       [elbow,wrist]=reachArm(socket,target,v(side*.85,-.13,-.51),tall*.151,tall*.137);
     } else if(pose===3){
       const drop=socket.y+tall*.05-w*.084,dx=side*tall*(.033+.009*variant);
       elbow=v(socket.x+dx,socket.y-drop,socket.z+Math.sqrt(Math.max(0,(tall*.151)**2-drop*drop-dx*dx)));
       const dy=tall*.008,sideStep=-side*tall*(.045+.011*variant);
       wrist=v(elbow.x+sideStep,elbow.y+dy,elbow.z+Math.sqrt((tall*.137)**2-sideStep*sideStep-dy*dy));
+      if(side===1&&!role?.hands){
+        const wristY=activity.held?wrist.y+.012:Math.max(wrist.y,-tall*.065+contact[1]*propScale+.008);
+        [elbow,wrist]=reachArm(socket,v(wrist.x,wristY,wrist.z),v(.62,-.74,-.12),tall*.151,tall*.137);
+      }
     } else {
       elbow=extend(socket,tall*.151,config.upper);
       wrist=extend(elbow,tall*.137,config.fore+(side===1&&variant===2?-8:0));
       if(pose===2&&side===1){
         const floor=Math.min(-tall*.055,ankle.y-tall*.054,knee.y-w*.102);
-        const grip=v(w*.085,floor+propSizes[prop][1]*propScale*.83+tall*.019,wrist.z+tall*.045);
+        const grip=v(w*.085,floor+contact[1]*propScale+.012,wrist.z+tall*.030);
         [elbow,wrist]=reachArm(socket,grip,v(.79,-.39,-.38),tall*.151,tall*.137);
       }else if(pose===2){
         const grip=thigh.clone().lerp(knee,.68).add(v(-w*.02,tall*.032,.012));
@@ -974,11 +1028,12 @@ function buildChild(person,pose,role) {
       near:Math.min(...parts.map(p=>p.z-p.d)),far:Math.max(...parts.map(p=>p.z+p.d))};
   });
   const poseLabel=reaching?label:config.label??poses[pose];
-  const toyZ=reaching?propZ:Math.min(far-.036,Math.max(...wrists.map(p=>p.z))+.038);
+  const toyX=reaching?0:wrists[1].x-contact[0]*propScale;
+  const toyZ=reaching?propZ:wrists[1].z-contact[2]*propScale;
   return {...person,identity:person,role,age,cm,pose,poseLabel,activity,bucket,height:(top-bottom)*scale,
     depth:Math.max(-envelopes[0].near,envelopes[0].far),radius:Math.max(-envelopes[0].left,envelopes[0].right),
     head,headRadius,headPitch,headYaw,components,bottom,
-    center,scale,toyZ,propScale,propHeight:propSizes[prop][1]*propScale,
+    center,scale,toyX,toyZ,propScale,propHeight:propSizes[prop][1]*propScale,
     shoulder,wrists,arms,bodyWidth:w,bounds,envelopes};
 }
 function makeKid(piece,expression='neutral') {
@@ -987,13 +1042,16 @@ function makeKid(piece,expression='neutral') {
   rig.position.set(0,-piece.bottom*piece.scale,-piece.center*piece.scale);
   rig.scale.setScalar(piece.scale);
   group.add(rig);
-  const active=piece.activity.prop==='binoculars'||piece.role?.hands||piece.role?.shareToy?null:piece.arms[1];
+  const active=piece.role?.hands||piece.role?.shareToy?[]:piece.arms
+    .filter(arm=>arm.side===1||twoHands(piece.pose,piece.activity.prop));
+  const channel=active.length?new Map(active.flatMap(arm=>Array.from({length:arm.end-arm.start},(_,i)=>
+    [arm.start+i,arm.side===1?(i<3?'upper':'hand'):(i<3?'leftUpper':'leftHand')]))):null;
   for(const [index,part] of piece.components.entries()) {
     const mesh=bodyPart(rig,part,piece.outfit);
     mesh.visible=!part.proxy;
     mesh.userData.silhouette=part.kind??true;
     if(part.kind==='head'||part.kind==='ear')mesh.userData.channel='head';
-    if(active&&index>=active.start&&index<active.end)mesh.userData.channel=index<active.start+3?'upper':'hand';
+    if(channel?.has(index))mesh.userData.channel=channel.get(index);
   }
   const face=new T.Group();face.position.copy(piece.head);face.rotation.set(piece.headPitch,piece.headYaw,0,'YXZ');
   face.userData.channel='head';
@@ -1005,24 +1063,28 @@ function makeKid(piece,expression='neutral') {
   group.userData.eyes=eyes;
   eyes.userData.channel='eyes';
   group.userData.rig=rig;
-  group.userData.arm=active;
+  group.userData.arms=active;
   if(!piece.role?.shareToy){
     if(piece.bucket)group.userData.foam=addBucket(rig,piece);
     else {
       const {prop,held}=piece.activity;
-      const item=makeProp(prop,shirts[(piece.shirt+2)%shirts.length].color.getHex(),piece.propScale);
+      const color=shirts[(piece.shirt+2)%shirts.length].color.getHex();
+      const item=makeProp(prop==='chalk'?'chalk-stick':prop,color,piece.propScale);
+      item.userData.channel='toy';
       if(held){
-        const grip=prop==='binoculars'?piece.wrists[0].clone().lerp(piece.wrists[1],.5):piece.wrists[1];
-        item.position.copy(grip);
-        item.position.z+=prop==='binoculars'?-.004:.017;
-        item.position.y-=prop==='bubbles'?.035:prop==='pinwheel'?.026:.02;
-        if(piece.pose===4)item.rotation.x=-.20;
-        if(prop==='doll'&&piece.pose===2)item.rotation.z=.31;
-        if(active)item.userData.channel='hand';
+        const grip=twoHands(piece.pose,prop)?piece.wrists[0].clone().lerp(piece.wrists[1],.5):piece.wrists[1];
+        const anchor=v(...heldGrip[prop]).multiplyScalar(piece.propScale);
+        if(piece.pose===4)item.rotation.x=prop==='book'?Math.PI-.22:-.20;
+        if(prop==='doll'&&piece.pose===2)item.rotation.y=.93;
+        item.position.copy(grip).sub(anchor.applyQuaternion(item.quaternion));
       }else{
-        item.position.set(0,piece.bottom,piece.toyZ);
-        if(active&&['truck','dinosaur','boat','doll','ball','blocks'].includes(prop))item.userData.channel='toy';
+        item.position.set(piece.toyX,piece.bottom,piece.toyZ);
+        if(prop==='chalk'){
+          const kit=makeProp('chalk',color,piece.propScale);
+          kit.position.set(piece.toyX-.053,piece.bottom,piece.toyZ+.056);rig.add(kit);
+        }
       }
+      if(item.userData.detail)item.userData.detail.userData.channel='detail';
       if(item.userData.spin){
         item.userData.spin.userData.channel='spin';
         group.userData.rotor=item.userData.spin;
@@ -1096,16 +1158,23 @@ function dealChild() {
   while(queue.length<4)queue.push(nextInCrowd());
   return queue.shift();
 }
+const queueCards=new WeakMap();
+let shownQueue=[];
 function showQueue() {
   $('queuePanel').hidden=$('xrQueue').hidden=tally;
   if(tally)return;
-  $('queue').replaceChildren(...queue.map((child,index)=>{
+  if(queue.length===shownQueue.length&&queue.every((child,index)=>child===shownQueue[index]))return;
+  const line=$('queue'),old=new Map([...line.children].map(card=>[card,card.getBoundingClientRect().left]));
+  const cards=queue.map((child,index)=>{
+    if(queueCards.has(child))return queueCards.get(child);
     const item=document.createElement('li');
+    const order=document.createElement('span');
     const portrait=document.createElement('span');
     const name=document.createElement('span');
     const age=document.createElement('span');
     const years=types[child.type].age;
-    if(index===0)item.setAttribute('aria-label',child.nickname+', '+years+' years old, next to place');
+    order.className='queue-order';
+    order.setAttribute('aria-hidden','true');
     portrait.className='queue-portrait';
     portrait.setAttribute('aria-hidden','true');
     for(const [key,material] of [
@@ -1118,9 +1187,29 @@ function showQueue() {
     age.textContent=years;
     age.setAttribute('aria-label',years+' years old');
     age.title=years+' years old';
-    item.append(portrait,name,age);
+    item.append(order,portrait,name,age);
+    queueCards.set(child,item);
     return item;
-  }));
+  });
+  cards.forEach((card,index)=>{
+    const child=queue[index];
+    card.firstElementChild.textContent=['Next','2nd','3rd'][index];
+    card.setAttribute('aria-label',['Next','Second','Third'][index]+', '+child.nickname+', '+types[child.type].age+' years old');
+    card.getAnimations?.().forEach(animation=>animation.cancel());
+  });
+  line.replaceChildren(...cards);
+  // Reuse each child's card, so second and third visibly slide one slot
+  // toward Next. New cards come in from the anonymous stack on the right.
+  if(!reducedMotion.matches&&cards.some(card=>old.has(card)))for(const card of cards){
+    const previous=old.get(card),box=card.getBoundingClientRect();
+    const offset=previous===undefined?box.width*.38:previous-box.left;
+    if(Math.abs(offset)<1)continue;
+    card.animate?.([
+      {transform:`translateX(${offset}px)`,opacity:previous===undefined?.45:1},
+      {transform:'translateX(0)',opacity:1}
+    ],{duration:255,easing:'cubic-bezier(.22,.73,.26,1)'});
+  }
+  shownQueue=queue.slice();
   $('xrQueue').textContent='Next up · '+queue.map(child=>child.nickname+' ('+types[child.type].age+')').join(', ');
 }
 function roundedPart(group,mat,x,y,z,w,h,d) {
@@ -1134,13 +1223,14 @@ function roundedPart(group,mat,x,y,z,w,h,d) {
 // to move. This keeps a driveway full of detailed children practical to draw.
 function mergeAvatar(avatar,piece) {
   avatar.updateMatrixWorld(true);
-  const {arm,eyes,prop,rig,rotor,foam}=avatar.userData;
+  const {arms,eyes,prop,rig,rotor,foam}=avatar.userData;
   const pivots={head:rig.localToWorld(piece.head.clone()),eyes:eyes.getWorldPosition(v())};
-  if(arm){
-    pivots.upper=rig.localToWorld(arm.socket.clone());
-    pivots.hand=rig.localToWorld(arm.elbow.clone());
+  for(const arm of arms){
+    pivots[arm.side===1?'upper':'leftUpper']=rig.localToWorld(arm.socket.clone());
+    pivots[arm.side===1?'hand':'leftHand']=rig.localToWorld(arm.elbow.clone());
   }
   if(prop?.userData.channel==='toy')pivots.toy=prop.getWorldPosition(v());
+  if(prop?.userData.detail)pivots.detail=prop.userData.detail.getWorldPosition(v());
   if(rotor)pivots.spin=rotor.getWorldPosition(v());
   if(foam)pivots.foam=foam.getWorldPosition(v());
   const byMaterial=new Map();
@@ -1161,12 +1251,13 @@ function mergeAvatar(avatar,piece) {
   collect(avatar);
   avatar.clear();
   delete avatar.userData.rig;delete avatar.userData.eyes;
-  delete avatar.userData.arm;delete avatar.userData.prop;delete avatar.userData.rotor;delete avatar.userData.foam;
+  delete avatar.userData.arms;delete avatar.userData.prop;delete avatar.userData.rotor;delete avatar.userData.foam;
   delete avatar.userData.speechMouth;
   const motion={};
   for(const [key,pivot] of Object.entries(pivots)){
     const group=new T.Group();
-    const parent=key==='eyes'?'head':(key==='spin'||key==='foam'&&piece.activity.held)?'hand':null;
+    const parent=key==='eyes'?'head':
+      key==='detail'||key==='spin'||key==='foam'&&pivots.toy?'toy':null;
     group.position.copy(pivot);
     if(parent&&motion[parent])group.position.sub(pivots[parent]);
     (motion[parent]??avatar).add(group);
@@ -1184,12 +1275,14 @@ function mergeAvatar(avatar,piece) {
       if(geometry)target.add(new T.Mesh(geometry,mat));
     }
   }
-  motion.toyZ=motion.toy?.position.z??0;
+  motion.toyRest=motion.toy?.position.clone();
+  motion.detailRest=motion.detail?.position.clone();
   motion.foamRest=motion.foam?.position.clone();
-  if(arm){
-    const shoulder=pivots.upper,elbow=pivots.hand,wrist=arm.wrist.clone().multiplyScalar(piece.scale)
+  for(const arm of arms){
+    const right=arm.side===1,upperNode=motion[right?'upper':'leftUpper'],handNode=motion[right?'hand':'leftHand'];
+    const shoulder=upperNode.position.clone(),elbow=handNode.position.clone(),wrist=arm.wrist.clone().multiplyScalar(piece.scale)
       .add(v(0,-piece.bottom*piece.scale,-piece.center*piece.scale));
-    motion.arm={shoulder,elbow,wrist,upper:elbow.clone().sub(shoulder),lower:wrist.clone().sub(elbow)};
+    motion[right?'arm':'leftArm']={shoulder,wrist,upper:elbow.clone().sub(shoulder),lower:wrist.clone().sub(elbow),upperNode,handNode};
   }
   avatar.userData.motion=motion;
   return avatar;
@@ -1920,10 +2013,10 @@ function updateActivityClearance(){
       }
       return T.MathUtils.clamp(margin/amplitude,0,1);
     }
-    const arm=piece.arms[1];
-    motion.headGain=gain(index=>['head','ear','hairHull','braid'].includes(piece.components[index]?.kind),.045);
-    const [,x,y,z]=playMotion[piece.activity.prop]??[0,.042,.043,.025];
-    motion.handGain=motion.hand?gain(index=>index>=arm.start&&index<arm.end,Math.hypot(x,y,z)):0;
+    const order=motion.leftArm?piece.arms:[piece.arms[1]];
+    motion.headGain=gain(index=>['head','ear','hairHull','braid','nose'].includes(piece.components[index]?.kind),.045);
+    motion.handGain=motion.arm?gain(index=>order.some(arm=>index>=arm.start&&index<arm.end),
+      reachBudget(piece.activity.prop)):0;
     if(['blaster','bubbles'].includes(piece.activity.prop)){
       motion.sprayTarget=motion.neighbors.find(n=>Math.abs(n.angle)<1.19&&n.distance<(piece.activity.prop==='blaster'?1.45:1.20));
     }
@@ -1939,12 +2032,6 @@ function updateActivityClearance(){
 function blinkAt(t,period){
   return 1-.88*Math.max(0,1-Math.abs(t%period-.16)/.105);
 }
-const playMotion={
-  plane:[2.55,.11,.075,.047],doll:[1.52,.058,.054,.024],truck:[1.83,.039,.014,.115],
-  chalk:[2.74,.043,.011,.048],bucket:[1.72,.040,.098,.031],blocks:[1.44,.046,.064,.037],
-  dinosaur:[2.36,.037,.057,.057],blaster:[1.78,.044,.045,.047],bubbles:[1.5,.035,.055,.035],
-  ball:[1.75,.056,.045,.083],book:[1.32,.028,.038,.024]
-};
 const playDrops=new T.SphereGeometry(1,9,7),particleCapacity=180;
 const waterSprays=new T.InstancedMesh(playDrops,new T.MeshStandardMaterial({color:0x64c4ef,
   roughness:.24,emissive:0x255a75,emissiveIntensity:.42,transparent:true,opacity:.87,depthWrite:false}),particleCapacity);
@@ -1977,13 +2064,59 @@ function directedPlay(piece,foam,target,t){
     particle.updateMatrix();spray.setMatrixAt(spray.count++,particle.matrix);
   }
 }
-function movePlayingArm(motion,offset){
-  // Animate the hand target and solve both arm joints to preserve limb length.
-  const {shoulder,wrist,upper,lower}=motion.arm;
-  const [joint,hand]=reachArm(shoulder,wrist.clone().add(offset),upper,upper.length(),lower.length());
-  motion.upper.quaternion.setFromUnitVectors(upper.clone().normalize(),joint.clone().sub(shoulder).normalize());
-  motion.hand.position.copy(joint);
-  motion.hand.quaternion.setFromUnitVectors(lower.clone().normalize(),hand.sub(joint).normalize());
+function movePlayingArm(arm,target){
+  const {shoulder,upper,lower,upperNode,handNode}=arm;
+  const [joint,hand]=reachArm(shoulder,target,upper,upper.length(),lower.length());
+  upperNode.quaternion.setFromUnitVectors(upper.clone().normalize(),joint.clone().sub(shoulder).normalize());
+  handNode.position.copy(joint);
+  handNode.quaternion.setFromUnitVectors(lower.clone().normalize(),hand.sub(joint).normalize());
+  return hand;
+}
+// Move the toy (or its page or loose block) and solve each participating arm
+// around its own grip. The forearm and upper arm keep their original length.
+function animatePlay(piece,motion,frame,range){
+  const {arm,leftArm,toy,toyRest,detail,detailRest}=motion;
+  if(!arm)return;
+  const isPage=frame.page!==undefined;
+  const movingDetail=Boolean(detail)&&(!piece.activity.held&&piece.activity.prop==='blocks'||isPage);
+  const midpoint=leftArm?leftArm.wrist.clone().lerp(arm.wrist,.5):arm.wrist;
+  const pivot=piece.activity.held||!toy?midpoint:
+    movingDetail?toyRest.clone().add(detailRest):toyRest;
+  const shift=v(),rotation=new T.Quaternion();
+  function setup(amount){
+    shift.set(frame.x,frame.y,frame.z).multiplyScalar(amount);
+    rotation.setFromEuler(new T.Euler(frame.pitch*amount,frame.yaw*amount,
+      (isPage?frame.page*Math.PI*.76:frame.roll)*amount,'YXZ'));
+  }
+  const transformed=point=>point.clone().sub(pivot).applyQuaternion(rotation).add(pivot).add(shift);
+  const withinReach=limb=>!limb||transformed(limb.wrist).distanceTo(limb.shoulder)<=
+    limb.upper.length()+limb.lower.length()-.001;
+  setup(range);
+  // Keep the hand on the object if this body cannot reach the full stroke.
+  if(!withinReach(arm)||!withinReach(leftArm)){
+    let low=0,high=range;
+    for(let i=0;i<5;i++){
+      const trial=(low+high)/2;
+      setup(trial);
+      if(withinReach(arm)&&withinReach(leftArm))low=trial;
+      else high=trial;
+    }
+    setup(low);
+  }
+  const grip=transformed(arm.wrist);
+  const actual=movePlayingArm(arm,grip);
+  if(leftArm)movePlayingArm(leftArm,transformed(leftArm.wrist));
+  if(!toy)return;
+  if(movingDetail){
+    if(!isPage)detail.position.copy(detailRest).add(shift);
+    detail.quaternion.copy(rotation);
+  }else{
+    toy.position.copy(transformed(toyRest));
+    // Hand-held objects follow the solved grip if the arm reaches its limit.
+    // Ground toys keep their pavement contact through a push.
+    if(piece.activity.held&&!leftArm)toy.position.add(actual.sub(grip));
+    toy.quaternion.copy(rotation);
+  }
 }
 function updateIdle(time){
   const t=time*.001,still=reducedMotion.matches;
@@ -1991,12 +2124,10 @@ function updateIdle(time){
   for(const piece of parked){
     const motion=piece.group.userData.motion;
     if(!motion||!piece.group.visible)continue;
-    const {head,eyes,hand,spin,foam,foamRest,toy,toyZ}=motion;
+    const {head,eyes,spin,foam,foamRest}=motion;
     const local=t+(piece.phase??0);
     const headAmount=still?0:motion.headGain??0,handAmount=still?0:motion.handGain??0;
     const activity=piece.activity.prop;
-    const [speed,w,h,d]=playMotion[activity]??[1.85,.042,.043,.025];
-    const cycle=local*speed*2*Math.PI*.48;
     const attention=local/2.4,lookers=motion.neighbors??[];
     const neighbor=lookers[Math.floor(attention)%Math.max(1,lookers.length)];
     const glance=T.MathUtils.smoothstep(Math.sin((attention%1)*Math.PI),.37,.92);
@@ -2007,7 +2138,7 @@ function updateIdle(time){
     const look=aimPlay?target:neighbor;
     const attentionGain=aimPlay?.93*(1-T.MathUtils.smoothstep(sprayPhase,1.13,1.64)):glance;
     const peerHeight=look?look.other.height*.63+look.other.base-piece.height*.76-piece.base:0;
-    head.rotation.x=headAmount*(.104*Math.sin(cycle*.54)-T.MathUtils.clamp(peerHeight*.9,-.24,.24)*attentionGain);
+    head.rotation.x=headAmount*(.057*Math.sin(local*2.45)-T.MathUtils.clamp(peerHeight*.9,-.24,.24)*attentionGain);
     head.rotation.y=headAmount*(look?T.MathUtils.clamp(look.angle,-.55,.55)*attentionGain:.19*Math.sin(local*1.46));
     head.rotation.z=headAmount*.093*Math.sin(local*1.66);
     if(motion.incoming){
@@ -2022,31 +2153,22 @@ function updateIdle(time){
       head.rotation.z-=headAmount*response*.12*Math.sin(angle);
     }
     eyes.scale.y=still?1:blinkAt(local,3.4+(piece.phase??0)%2.25);
-    if(hand){
-      const pause=.66+.34*Math.sin(local*1.13+.35);
-      const range=handAmount*pause;
-      const floorReach=piece.pose===3||piece.pose===1;
-      const sideways=T.MathUtils.lerp(Math.sin(cycle)*w,(target?Math.sin(target.angle):0)*.087,aimPlay?attentionGain:0);
-      const lift=floorReach?(1-Math.cos(cycle))*.5:Math.cos(cycle);
-      movePlayingArm(motion,v(sideways,lift*h,Math.sin(cycle+.82)*d).multiplyScalar(range));
-      if(aimPlay)hand.rotateY(Math.sin(target.angle)*.24*handAmount*attentionGain);
-    }
-    if(toy){
-      toy.position.z=toyZ+handAmount*d*.81*Math.sin(cycle+.82);
-      toy.position.x=handAmount*w*.72*Math.sin(cycle);
-      toy.rotation.y=handAmount*(activity==='dinosaur'?.45:.24)*Math.sin(cycle*.87);
-      toy.rotation.x=handAmount*(activity==='doll'?.30:.07)*Math.sin(cycle);
-    }
+    const aimYaw=target?T.MathUtils.clamp(target.angle,-.92,.92):0;
+    const aimPitch=target?T.MathUtils.clamp(Math.atan2(piece.base+piece.height*.62-
+      target.other.base-target.other.height*.57,target.distance),-.34,.44):0;
+    const frame=playStep(activity,piece.pose,local,aimYaw,aimPitch);
+    animatePlay(piece,motion,frame,handAmount);
+    if(activity==='binoculars')head.rotation.y=frame.yaw*handAmount;
     if(spin)spin.rotation.z=still?0:local*3.8+.65*Math.sin(local*1.97);
     if(foam&&spraying){
       foam.visible=false;
       if(!still&&!ending)directedPlay(piece,foam,target,local);
     }else if(foam){
-      const burst=(local*1.07)%1;
-      foam.visible=!still&&burst<.68;
+      const burst=frame.splash??0;
+      foam.visible=!still&&frame.splash!==null&&handAmount>.11;
       foam.position.copy(foamRest);
-      foam.position.y+=Math.sin(burst*Math.PI)*.156;
-      foam.position.z+=.105*burst;
+      foam.position.y+=Math.sin(burst*Math.PI)*.147*handAmount;
+      foam.position.z+=.083*burst;
       foam.scale.setScalar(.72+burst*.96);
     }
   }
@@ -2288,6 +2410,7 @@ function moveLooseProps(car,t,still){
       const slide=air?3.65+variation*2.1:ext.h>.31?1.68:Math.max(1.6,3.0-ext.w-ext.d);
       const forward=air?1.05+variation*1.7:.78;
       obstacle.kick={t,vx:cos*sign*slide+sin*forward,vz:-sin*sign*slide+cos*forward,sign,variation};
+      placementEffects.impact(obstacle.kind,air);
     }
     const {t:start,vx,vz,sign,variation}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
     const drag=1-Math.exp(-age*(air?1.68:1.75)),ball=obstacle.kind==='ball';
@@ -2901,6 +3024,7 @@ renderer.setAnimationLoop((time,frame) => {
   updateGesture(time);
   updateIdle(time);
   placementEffects.update(time);
+  if(mode==='3d')yardDressing.update(time,reducedMotion.matches);
   camera.updateMatrixWorld();
   updateGhost(time);
   updateSpeech();

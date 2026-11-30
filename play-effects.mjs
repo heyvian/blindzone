@@ -12,7 +12,7 @@ export function makePlacementEffects(root,soundButton) {
   const ring=new T.RingGeometry(.90,1,40).rotateX(-Math.PI/2);
   const dot=new T.IcosahedronGeometry(.026,0);
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
-  let pulses=[],audio,muted=false;
+  let pulses=[],audio,muted=false,nextImpact=0,rattle;
 
   function unlockAudio(){
     if(muted)return;
@@ -46,6 +46,47 @@ export function makePlacementEffects(root,soundButton) {
       osc.connect(volume);volume.connect(audio.destination);
       osc.start(start);osc.stop(start+.17);
     });
+  }
+  // Each first contact gets a quiet, short toy sound. Stagger close contacts
+  // so a packed driveway sounds like a succession of bounces and clatters.
+  function impact(kind,inflatable){
+    if(muted||audio?.state!=='running')return;
+    const now=audio.currentTime,start=Math.max(now,nextImpact);
+    if(start-now>.13)return;
+    nextImpact=start+.049;
+    const gain=audio.createGain();
+    gain.connect(audio.destination);
+    if(inflatable||kind==='ball'){
+      const rubber=[{pitch:inflatable?155:121,delay:0,level:.16,time:.20},
+        {pitch:inflatable?189:144,delay:.116,level:.045,time:.10}];
+      for(const {pitch,delay,level,time} of rubber){
+        const at=start+delay,voice=audio.createOscillator(),envelope=audio.createGain();
+        voice.type=inflatable?'triangle':'sine';
+        voice.frequency.setValueAtTime(pitch,at);
+        voice.frequency.exponentialRampToValueAtTime(pitch*.41,at+time);
+        envelope.gain.setValueAtTime(.0001,at);
+        envelope.gain.exponentialRampToValueAtTime(level,at+.009);
+        envelope.gain.exponentialRampToValueAtTime(.0001,at+time);
+        voice.connect(envelope);envelope.connect(gain);
+        voice.start(at);voice.stop(at+time+.005);
+      }
+      return;
+    }
+    if(!rattle){
+      rattle=audio.createBuffer(1,Math.ceil(audio.sampleRate*.18),audio.sampleRate);
+      const samples=rattle.getChannelData(0);
+      for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+    }
+    const source=audio.createBufferSource(),filter=audio.createBiquadFilter();
+    source.buffer=rattle;filter.type='bandpass';
+    filter.frequency.setValueAtTime(['trike','scooter','wagon'].includes(kind)?1550:760,start);
+    filter.Q.value=1.4;
+    gain.gain.setValueAtTime(.17,start);
+    gain.gain.exponentialRampToValueAtTime(.001,start+.063);
+    gain.gain.exponentialRampToValueAtTime(.055,start+.074);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+.146);
+    source.connect(filter);filter.connect(gain);
+    source.start(start);source.stop(start+.15);
   }
 
   function place(target,combo){
@@ -87,26 +128,26 @@ export function makePlacementEffects(root,soundButton) {
       return true;
     });
   }
-  return {place,update,reset(){pulses.forEach(remove);pulses=[];}};
+  return {place,impact,update,reset(){pulses.forEach(remove);pulses=[];nextImpact=0;}};
 }
 
 // Successful moves gradually fill the surrounding yards with play, using
 // toys and chalk outside the obstacle solver to keep the puzzle readable.
 export function makeYardDressing(){
-  const group=new T.Group(),toys=new T.Group(),canvas=document.createElement('canvas');
-  canvas.width=1408;canvas.height=576;
+  const group=new T.Group(),toys=new T.Group(),features=new T.Group(),canvas=document.createElement('canvas');
+  canvas.width=1520;canvas.height=1120;
   const ink=canvas.getContext('2d'),texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
-  const chalk=new T.Mesh(new T.PlaneGeometry(12,4.8).rotateX(-Math.PI/2),
+  const chalk=new T.Mesh(new T.PlaneGeometry(19,14).rotateX(-Math.PI/2),
     new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}));
-  chalk.position.set(0,-.007,1.95);
+  chalk.position.set(0,-.007,-2.65);
   chalk.renderOrder=1;
-  group.add(chalk,toys);
+  group.add(chalk,toys,features);
 
   const small=['ball','truck','doll','chalk','blocks','boat','blaster','pinecone','book','dinosaur','plane','binoculars'];
   const large=['pool','bike','trike','wagon','scooter','hoop'];
-  let marks=0,smallBag=[],largeBag=[];
-  let occupied=[];
+  const zones=[[-6,-2.78,-3.7,1.72],[3,8,-8.9,-3.1],[-9,-3.1,-9.1,-4.0],[3,8.9,-1.8,2.8]];
+  let marks=0,smallBag=[],largeBag=[],occupied=[],balloons=[],swing;
   function addToy(width){
     const big=marks%4===2;
     const bag=big?largeBag:smallBag;
@@ -116,9 +157,9 @@ export function makeYardDressing(){
     const [w,,d]=propSizes[kind];
     const scale=.84+Math.random()*.22, radius=Math.hypot(w,d)*scale*.5;
     for(let i=0;i<16;i++){
-      const side=Math.random()<.44?-1:1;
-      const x=side*(Math.max(1.98,width*.5+.28)+radius+Math.random()*1.43);
-      const z=-3.4+Math.random()*7.1;
+      const [west,east,back,front]=zones[(marks-1+Math.floor(i/5))%zones.length];
+      const x=T.MathUtils.lerp(west,east,Math.random()),z=T.MathUtils.lerp(back,front,Math.random());
+      if(Math.abs(x)<width*.5+radius+.43||Math.hypot(x+4.6,z+4.80)<radius+.76)continue;
       if(occupied.some(p=>Math.hypot(x-p.x,z-p.z)<radius+p.radius+.13))continue;
       const toy=makeProp(kind,pick(bright),scale);
       toy.position.set(x,-.029,z);
@@ -129,14 +170,46 @@ export function makeYardDressing(){
       return;
     }
   }
+  function lineBetween(parent,start,end,radius,color){
+    const line=new T.Mesh(new T.CylinderGeometry(radius,radius,start.distanceTo(end),7),
+      new T.MeshStandardMaterial({color,roughness:.87}));
+    line.position.copy(start).lerp(end,.5);
+    line.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),end.clone().sub(start).normalize());
+    parent.add(line);
+  }
+  function addSwing(){
+    const branch=new T.Vector3(-5.36,1.78,-4.77);
+    const tie=new T.Vector3(-4.59,2.30,-4.77);
+    const limb=new T.Vector3(-4.97,2.30,-4.77);
+    lineBetween(features,branch,limb,.092,0x74604b);
+    lineBetween(features,limb,new T.Vector3(-4.15,2.30,-4.77),.074,0x74604b);
+    swing=new T.Group();swing.position.copy(tie);features.add(swing);
+    for(const x of [-.29,.29])lineBetween(swing,new T.Vector3(x,0,0),new T.Vector3(x,-1.86,0),.012,0xded5ba);
+    const seat=new T.Mesh(new T.BoxGeometry(.68,.047,.30),new T.MeshStandardMaterial({color:0x947252,roughness:.88}));
+    seat.position.y=-1.86;swing.add(seat);
+  }
+  function tieBalloons(){
+    const count=3+Math.floor(Math.random()*2),offset=Math.random()*.3;
+    for(let i=0;i<count;i++){
+      const tied=new T.Group();tied.position.set(-6.69,1.18,2.32);features.add(tied);
+      const a=i/count*Math.PI*2+offset,y=.67+.20*i;
+      const balloon=new T.Mesh(new T.SphereGeometry(1,14,10),new T.MeshPhysicalMaterial({
+        color:bright[(marks+i+1)%bright.length],roughness:.29,clearcoat:.50}));
+      balloon.scale.set(.15,.182,.15);
+      balloon.position.set(.27*Math.cos(a),y,.25*Math.sin(a));
+      tied.add(balloon);
+      lineBetween(tied,new T.Vector3(),balloon.position.clone().add(new T.Vector3(0,-.169,0)),.005,0xe8e0c7);
+      balloons.push(tied);
+    }
+  }
   function addChalk(){
     const sidewalk=Math.random()<.57;
     ink.save();
     ink.beginPath();
-    ink.rect(480,0,448,512); // driveway
-    ink.rect(0,394,1408,140); // public sidewalk
+    ink.rect(560,0,400,1095); // driveway reaches as far as the house
+    ink.rect(0,999,1520,100); // public sidewalk
     ink.clip();
-    ink.translate(sidewalk?75+Math.random()*1258:522+Math.random()*364,sidewalk?432+Math.random()*65:115+Math.random()*398);
+    ink.translate(sidewalk?60+Math.random()*1400:598+Math.random()*323,sidewalk?1025+Math.random()*42:70+Math.random()*965);
     ink.rotate((Math.random()-.5)*.68);
     ink.scale(.57+Math.random()*.75,.57+Math.random()*.75);
     ink.lineCap='round';ink.lineJoin='round';
@@ -181,10 +254,22 @@ export function makeYardDressing(){
       marks++;
       addChalk();
       if(toys.children.length<42)addToy(width);
+      if(marks===2)tieBalloons();
+      if(marks===4)addSwing();
+    },
+    update(time,still){
+      const t=time*.001;
+      if(swing)swing.rotation.x=still?0:.19*Math.sin(t*1.65);
+      balloons.forEach((balloon,i)=>{
+        balloon.rotation.z=still?0:.094*Math.sin(t*1.20+i*.58);
+        balloon.rotation.x=still?0:.068*Math.sin(t*.92+i*.71);
+      });
     },
     reset(){
       marks=0;occupied=[];smallBag=[];largeBag=[];
       toys.clear();
+      features.traverse(object=>{if(object.isMesh){object.geometry.dispose();object.material.dispose();}});
+      features.clear();swing=null;balloons=[];
       ink.clearRect(0,0,canvas.width,canvas.height);
       texture.needsUpdate=true;
     }
