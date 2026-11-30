@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#20312f">
-<meta name="description" content="An absurd street-safety game about the space a driver cannot see directly in front of a parked vehicle. Play in 3D or align the sightline in AR.">
+<meta name="description" content="You’re late for a very important meeting. How many kids can play right in front of your SUV before you see any of them? A satirical street-safety game in 3D and AR.">
 <link rel="manifest" href="./ar.webmanifest">
 <link rel="stylesheet" href="./street.css">
 <title>The Blind Zone — A street visibility game</title>
@@ -13,32 +13,44 @@
 <main>
 <header class="mast">
   <div class="identity"><span class="mark" aria-hidden="true"></span><h1>The Blind Zone</h1></div>
-  <nav aria-label="On this page"><a href="#play">Play</a><a href="#evidence">Research &amp; reporting <span aria-hidden="true">↘</span></a></nav>
+  <nav aria-label="On this page"><a href="#play">Play</a><a href="#evidence">The real story <span aria-hidden="true">↘</span></a></nav>
 </header>
 <div class="intro">
-  <h2>How many children can a hood hide?</h2>
-  <p>Arrange a playgroup in front of a parked vehicle. Then take the driver’s seat.</p>
+  <h2>You’re late for a very important meeting.</h2>
+  <p>And the neighborhood kids had the nerve to play outside. See how many can fit in front of your parked car, then see what you can spot over the hood.</p>
 </div>
 <div class="layout" id="play">
 <section class="stage" aria-label="Game">
-  <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><button id="driver" aria-pressed="false">Driver’s view</button></div>
+  <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" class="primary" aria-pressed="false">Driver’s view</button></div></div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
-    <div class="score"><output id="score">0</output><span>children<br>hidden</span></div>
+    <div class="score"><output id="score">0</output><div><span>children hidden</span><small id="bestScore"></small></div></div>
     <button id="overview" hidden>Zoom out</button>
     <div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
+    <p id="driverAside" class="driver-aside" hidden></p>
+    <div id="endingCaption" class="driver-aside ending-caption" role="status" hidden>
+      <strong id="endingTitle"></strong><span id="endingLine"></span>
+    </div>
     <span class="cross" id="cross" hidden aria-hidden="true"></span>
     <button id="placement" class="primary" hidden></button>
   </div>
   <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
   <div class="dock">
-    <div class="piece-row"><div><span class="field-label">Child in play</span><strong id="next">Standing</strong></div>
-      <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-skip>Next child</button></div>
+    <div class="piece-row"><div><span id="pieceLabel" class="field-label">Child in play</span><strong id="next">Standing</strong></div>
+      <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-rotate>Rotate <kbd>Q</kbd></button></div>
     </div>
-    <div class="actions"><button data-combo class="primary">Set up a combo</button><button data-pack>Place in open space</button><button data-finish>Show tally</button><button data-reset class="quiet">Reset</button></div>
+    <div id="queuePanel" class="queue-panel"><span class="field-label">Up next</span><ol id="queue" aria-label="Upcoming children"></ol></div>
+    <div class="actions"><button data-combo class="primary">Set up a combo</button><button data-pack>Find a move</button><button data-finish>Ready to go</button><button data-reset class="quiet">Reset</button></div>
     <p id="status" role="status">Aim the ghost and tap the pavement to place.</p>
-    <div class="result" id="resultBox" hidden><p id="tally" hidden></p><div class="source-links"><a href="#evidence">Compare with the research ↘</a><a href="https://www.youtube.com/watch?v=NDH3FDfVQl0">Watch WTHR’s driveway test ↗</a></div></div>
-    <details><summary>Controls &amp; playgroups</summary><p>Point at the pavement to move the ghost. Press R, right-click, or use Change pose before placing. Tap a placed child to change their pose. Drag outside the wedge to orbit.</p><p>Aim beside a playmate or select Find combo. The ghosts show how everyone will move. Choose Place combo to keep the arrangement. Two children lying crosswise can make a perch for a third.</p></details>
+    <div class="result" id="resultBox" hidden>
+      <p id="tally" hidden></p>
+      <p id="potential" aria-live="polite" hidden></p>
+      <p id="recordLine" hidden></p>
+      <button id="revealDriver" class="primary">Take the driver’s seat</button>
+      <button id="replayEnding" hidden>Replay ending</button>
+      <a href="#evidence">The real story ↘</a>
+    </div>
+    <details><summary>Controls &amp; playgroups</summary><p>Point at the pavement to move the ghost. Use R or right-click to change pose, Q to rotate, and the mouse wheel to zoom. Tap a placed child to change their pose. Drag outside the wedge to orbit.</p><p>Each child comes from the queue. Fit them around whatever is already in the way. Aim beside a playmate or choose Find combo. Choose Find a move to check an open spot or combo. The round ends if the game finds no fit for the current child, or when you press Ready to go.</p><p>The potential shown at the end is the best score found by two practice runs with the same queue and setup, or your score if it was higher.</p></details>
   </div>
 </section>
 <aside class="panel" aria-label="Vehicle setup">
@@ -51,7 +63,7 @@
       <p>The default eye sits 10 in below the exterior roof (8½ in for the sedan). Easy and Hard shift it down or up by 2½ in. Your seated measurement gives a closer fit.</p>
     </details>
   </div>
-  <div class="panel-block demo"><h3>Skip to the result</h3><p>Let the game pack the wedge with the youngest modeled children, then look over the hood.</p><button data-auto>Auto-fill wedge</button></div>
+  <div class="panel-block demo"><h3>Delegate it</h3><p>Let a random crowd play, move around, and find combos while you check your calendar.</p><button data-auto>Auto-fill wedge</button></div>
   <div class="panel-block"><h3>Try it at life size</h3>
     <div class="row"><button id="ar" disabled>Start AR</button><button id="camera" disabled>Use camera</button></div>
     <small id="mode">3D demo</small>
@@ -83,9 +95,9 @@
 <div id="arHud">
   <div class="ar-score"><output id="xrScore">0</output> children hidden<span id="xrSpeech" hidden></span></div>
   <span class="cross" aria-hidden="true"></span>
-  <div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><span id="xrComboHint" hidden></span>
-    <div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-combo>Find combo</button><button data-stance>Change pose</button><button data-skip>Next child</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button id="exit">Exit AR</button></div>
-    <p id="xrTally" hidden></p><a id="xrResearch" href="https://www.iihs.org/research-areas/bibliography/ref/2336" target="_blank" rel="noopener" hidden>Read the visibility study ↗</a>
+  <div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><small id="xrQueue"></small><span id="xrComboHint" hidden></span>
+    <div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-combo>Find combo</button><button data-pack>Find a move</button><button data-stance>Change pose</button><button data-rotate>Rotate</button><button data-auto>Auto-fill wedge</button><button data-finish>Ready to go</button><button id="exit">Exit AR</button></div>
+    <p id="xrTally" hidden></p><p id="xrPotential" hidden></p><a id="xrResearch" href="https://www.iihs.org/research-areas/bibliography/ref/2336" target="_blank" rel="noopener" hidden>Read the visibility study ↗</a>
   </div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>

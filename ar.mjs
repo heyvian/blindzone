@@ -8,6 +8,7 @@ import {vehicles,testSource,testChart} from './vehicles.mjs';
 import {exterior} from './exterior.mjs';
 import {buildCoachwork,outdoorReflections} from './coachwork.mjs';
 import {bodyPart,faceFeatures,support as shapeSupport,contours as bodyContours} from './people.mjs';
+import {makePlacementEffects,makeYardDressing} from './play-effects.mjs';
 
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
@@ -27,8 +28,10 @@ const probe = inch(29);
 const sizes = {};
 const eyeAdjustment={easy:-2.5,medium:0,hard:2.5};
 let baselineEye=0;
-let parked = [], nextPerson, deck = [], pose = 0, tally = false, driver = false;
+let parked = [], nextPerson, queue = [], pose = 0, facing = 0, tally = false, driver = false;
+let crowdSeed=0, nextInCrowd;
 let azimuth = .66, altitude = .42, mode = '3d', stream, marks = [], session, hitSource, hit;
+let viewZoom=1;
 let groundY = 0, calibration = 0;
 let groupFocus=null;
 
@@ -40,12 +43,17 @@ const model = new T.Group();
 const driverAvatar=new T.Group();
 const board = new T.Group();
 const kids = new T.Group();
+const streetProps=new T.Group();
+let obstacles=[];
 const carry=new T.Group();
 const neighborhood=makeNeighborhood();
+const yardDressing=makeYardDressing();
+neighborhood.add(yardDressing.group);
+const placementEffects=makePlacementEffects(root,$('sound'));
 const sky=new T.Color(0xbcd9e5);
 const neighborhoodFog=new T.Fog(0xbcd9e5,23,68);
 scene.add(neighborhood);
-root.add(model,driverAvatar,board,kids,carry);
+root.add(model,driverAvatar,board,kids,carry,streetProps);
 scene.add(root,new T.HemisphereLight(0xeaf4ff,0x756452,2.3));
 const sun = new T.DirectionalLight(0xffffff,2);
 sun.position.set(5,10,4);
@@ -143,6 +151,9 @@ function free(target,piece,ignore) {
   for(let support=target.support;support;support=support.support) lower.add(support);
   const [width,depth]=footprint(piece,target.turn);
   let parts;
+  if(mode==='3d' && obstacles.some(({bounds})=>bounds.some(block=>
+    Math.abs(target.x-block.x)<width+block.w && Math.abs(target.z-block.z)<depth+block.d &&
+    collides(parts??=solidParts(target,piece),[block],.002))))return false;
   return parked.every(other=>{
     if(other===ignore || lower.has(other) || target.base>=other.base+other.height-.001 ||
       target.base+piece.height<=other.base+.001) return true;
@@ -156,7 +167,7 @@ function free(target,piece,ignore) {
 }
 function candidate(target,piece,ignore) {
   if(target.actors)return allowed(target.actors);
-  return free(target,piece,ignore) && fits(target,piece);
+  return fits(target,piece) && free(target,piece,ignore);
 }
 function flatTarget(x,z,turn=0) {
   return {x,z,turn,base:0,level:1,support:null};
@@ -193,6 +204,7 @@ function allowed(actors){
   for(let i=0;i<actors.length;i++){
     const a=actors[i];
     if(a.target.base<-.002 || !fits(a.target,a.piece))return false;
+    if(mode==='3d' && obstacles.some(prop=>collides(a.parts,prop.bounds,.002)))return false;
     if(parked.some(o=>!prior.has(o)&&collides(a.parts,o.parts)))return false;
     if(actors.slice(0,i).some(b=>collides(a.parts,b.parts)))return false;
   }
@@ -386,7 +398,7 @@ function targetAt(x,z,piece,assist=true) {
       if(plan)return plan;
     }
   }
-  return flatTarget(x,z);
+  return flatTarget(x,z,facing);
 }
 
 for (const name of Object.keys(presets)) $('preset').add(new Option(name,name));
@@ -437,11 +449,16 @@ $('preset').onchange = () => {
 };
 
 $('difficulty').onchange=()=>{
+  clearEnding();
   suggestedTarget=null;
   groupCache.clear();
+  moveCheck=null;
+  if(auto)auto.search=null;
+  else if(!tally)nextCheck=findMove(nextPerson,false);
   sizes.eyeHeight=baselineEye+inch(eyeAdjustment[$('difficulty').value]);
   $('eyeHeight').value=(sizes.eyeHeight/.3048).toFixed(3);
   rebuild(false);
+  if(tally){roundRecord='';startEstimate(hiddenKids().length);}
   setView();
   refresh();
   aim(hovered);
@@ -954,23 +971,48 @@ function current() {
   return previewPiece;
 }
 const names=['Ari','Zuri','River','Sana','Remy','Noor','Jules','Kai','Amara','Sage','Sam','Mika','Téo','Imani','Avery','Nico','Sol','Leila','Ellis','Rowan','Yuna','Paz'];
-function person(type,compact=false) {
-  const random=limit=>Math.floor(Math.random()*limit);
+function person(type,rng=Math.random) {
+  const random=limit=>Math.floor(rng()*limit);
   return {type,palette:random(skins.length),hairStyle:random(4),shirt:random(shirts.length),
-    shorts:Math.random()<.4,build:compact?.82:[.78,.91,1.04,1.21,1.39][random(5)],
+    shorts:rng()<.4,build:[.78,.91,1.04,1.21,1.39][random(5)],
     hairColor:random(hairs.length),eyeColor:random(4),outfit:random(3),
-    toy:Math.random()<.5?'doll':'car',nickname:names[random(names.length)],line:random(4),
+    toy:rng()<.5?'doll':'car',nickname:names[random(names.length)],line:random(4),
     variants:poses.map(()=>random(3))};
 }
-function refill() {
-  if(!deck.length) {
-    deck=types.map((_,i)=>i);
-    for(let i=deck.length-1;i>0;i--) {
-      const j=Math.floor(Math.random()*(i+1));
-      [deck[i],deck[j]]=[deck[j],deck[i]];
-    }
+function shuffle(items,rng=Math.random) {
+  for(let i=items.length-1;i>0;i--) {
+    const j=Math.floor(rng()*(i+1));
+    [items[i],items[j]]=[items[j],items[i]];
   }
-  return person(deck.pop());
+  return items;
+}
+function crowd(seed) {
+  let deck=[];
+  function rng(){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  }
+  return ()=>{
+    if(!deck.length)deck=shuffle(types.map((_,i)=>i),rng);
+    return person(deck.pop(),rng);
+  };
+}
+function dealChild() {
+  while(queue.length<4)queue.push(nextInCrowd());
+  return queue.shift();
+}
+function showQueue() {
+  $('queuePanel').hidden=$('xrQueue').hidden=tally;
+  if(tally)return;
+  $('queue').replaceChildren(...queue.map(child=>{
+    const item=document.createElement('li'),age=document.createElement('span');
+    item.style.setProperty('--shirt','#'+shirts[child.shirt].color.getHexString());
+    item.textContent=child.nickname+' ';
+    age.textContent=types[child.type].age+' yrs';
+    item.append(age);
+    return item;
+  }));
+  $('xrQueue').textContent='Up next · '+queue.map(child=>child.nickname+' ('+types[child.type].age+')').join(', ');
 }
 function roundedPart(group,mat,x,y,z,w,h,d) {
   const mesh=new T.Mesh(sphere,mat);
@@ -1010,8 +1052,11 @@ function drawKid(piece,target,previous,expression='neutral') {
     kids.remove(previous.group);
   }
   kids.add(group);
+  return {...placedChild(piece,target),group};
+}
+function placedChild(piece,target) {
   const {x,z,base,level,support,turn}=target;
-  return {...piece,x,z,base,level,support,turn,group,parts:solidParts(target,piece)};
+  return {...piece,x,z,base,level,support,turn,parts:solidParts(target,piece)};
 }
 const groundDecal=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
 groundDecal.userData.reusable=true;
@@ -1089,7 +1134,7 @@ function findCombo(piece) {
   return null;
 }
 function previewCombo() {
-  if(auto || tally || driver || !root.visible)return;
+  if(auto || moveCheck || tally || driver || !root.visible)return;
   endGesture();
   if(suggestedTarget){
     commitPlacement(suggestedTarget,suggestedTarget.piece??current());aim(null);return;
@@ -1119,15 +1164,15 @@ function previewCombo() {
 }
 function refreshComboControls() {
   for(const button of document.querySelectorAll('[data-combo]')) {
-    button.disabled=Boolean(auto || tally || driver || !root.visible);
-    button.textContent=suggestedTarget?(suggestedTarget.actors?'Place combo':'Place first child'):parked.length?'Find combo':'Set up a combo';
+    button.disabled=Boolean(auto || moveCheck || tally || driver || !root.visible);
+    button.textContent=suggestedTarget?(suggestedTarget.actors?'Place combo':parked.length?'Place here':'Place first child'):parked.length?'Find combo':'Set up a combo';
     button.setAttribute('aria-pressed',String(Boolean(suggestedTarget)));
   }
 }
 
 function aim(point) {
   hovered=point;
-  carry.visible=Boolean((point || suggestedTarget) && !auto && !tally && !driver && root.visible);
+  carry.visible=Boolean((point || suggestedTarget) && !auto && !moveCheck && !tally && !driver && root.visible);
   landing.visible=carry.visible;
   if(!carry.visible) {
     if(shownPlan)refreshCarry();
@@ -1152,7 +1197,7 @@ function aim(point) {
   showVisibility(carry,valid,!hidden);
 }
 function cyclePose() {
-  if(tally || auto) return;
+  if(tally || auto || moveCheck) return;
   suggestedTarget=null;
   groupCache.clear();
   pose=(pose+1)%poses.length;
@@ -1160,8 +1205,15 @@ function cyclePose() {
   aim(hovered);
   refresh();
 }
+function rotatePiece() {
+  if(tally||auto||moveCheck)return;
+  suggestedTarget=null;
+  facing=(facing+1)%4;
+  aim(hovered);
+  refresh();
+}
 function toggleKid(piece) {
-  if(auto) return;
+  if(auto||moveCheck) return;
   if(tally) return;
   if(piece.playgroup){
     say(piece.playgroup.title+' · '+piece.playgroup.action);
@@ -1176,6 +1228,7 @@ function toggleKid(piece) {
   const replacement=drawKid(next,piece,piece);
   parked[parked.indexOf(piece)]=replacement;
   groupCache.clear();
+  nextCheck=findMove(nextPerson,false);
   say(replacement.nickname+' · '+replacement.poseLabel+(fits(replacement,replacement)?' · hidden':' · visible'));
   refresh();
 }
@@ -1187,23 +1240,28 @@ function pickedKid() {
   return parked.find(piece=>piece.group.getObjectById(picked.id));
 }
 
-function nearestSpace(piece=current(),rotate=false) {
-  let best=null;
-  for(const turn of rotate?[0,1,2,3]:[0]) {
-    const [width,depth]=footprint(piece,turn);
-    search: for(let z=depth+.002;z<displayDepth;z+=searchStep) {
-      if(piece.height>Math.max(forwardCeiling(z-depth),forwardCeiling(z+depth))) break;
-      for(let x=-sizes.width/2+width+.002;x<sizes.width/2-width;x+=searchStep) {
+function nearestSpace(piece=current(),rotate=false,vary=false,spacing=searchStep) {
+  const spots=[];
+  for(const turn of rotate?[0,1,2,3]:[facing]) {
+    const {left,right,near,far}=piece.envelopes[turn];
+    const minX=-sizes.width/2-left, maxX=sizes.width/2-right;
+    if(minX>maxX)continue;
+    const count=Math.max(1,Math.ceil((maxX-minX)/spacing));
+    const columns=Array.from({length:count},(_,i)=>minX+(maxX-minX)*(i+.5)/count);
+    if(vary)shuffle(columns);
+    search: for(let z=-near+.002;z+far<=displayDepth;z+=spacing) {
+      if(!fits(flatTarget(columns[0],z,turn),piece) && forwardSlope<=0)break;
+      for(const x of columns) {
         const target=flatTarget(x,z,turn);
-        if(candidate(target,piece)) {
-          if(!best || z<best.z) best=target;
-          break search;
-        }
+        if(!candidate(target,piece)) continue;
+        spots.push(target);
+        break search;
       }
     }
   }
-  if(best) return best;
-  return null;
+  spots.sort((a,b)=>a.z-b.z);
+  if(!vary || !spots.length)return spots[0]??null;
+  return shuffle(spots.filter(spot=>spot.z<=spots[0].z+.5))[0];
 }
 
 function introduction(piece) {
@@ -1232,58 +1290,153 @@ function updateSpeech() {
 }
 
 let auto=null;
+let moveCheck=null;
+let nextCheck=null;
 let demoFramed=false;
+let ending=null;
+let noMoves=false;
+let usedAuto=false;
+let roundRecord='';
+let estimate=null;
 function startAuto() {
   if(!root.visible || driver || (mode!=='3d' && marks.length<2)) return;
   if(auto) {
-    auto=null;
+    stopAuto();
     refresh();
-    say('Auto-fill stopped. You can keep placing children.');
+    say('Back to you. That meeting can wait another minute.');
     return;
   }
+  clearEnding();
+  moveCheck=null;
+  nextCheck=null;
   tally=false;
+  usedAuto=true;
+  roundRecord='';
+  estimate=null;
+  noMoves=false;
   groupFocus=null;setView();
   suggestedTarget=null;
-  auto={time:0};
+  auto={time:0,search:null,lastPiece:null};
   aim(null);
   refresh();
-  say('Filling the wedge with compact poses. Tap Stop to take over.');
+  say('Of course. The entire neighborhood picked today to play outside.');
+}
+function stopAuto() {
+  if(!auto)return;
+  auto=null;
+  groupCache.clear();
+  refreshCarry();
+}
+function availablePartners(vary) {
+  // Give unfinished playgroups first refusal. Try one host per group.
+  const seen=new Set();
+  const candidates=vary?shuffle([...parked]):parked;
+  return candidates.filter(host=>{
+    const group=host.playgroup;
+    if(!group)return true;
+    if(group.members.length>=3 || seen.has(group))return false;
+    seen.add(group);
+    return true;
+  }).sort((a,b)=>Number(Boolean(b.playgroup))-Number(Boolean(a.playgroup)));
+}
+function* findMove(identity,vary) {
+  const stances=poses.map((_,index)=>index);
+  const [first,...alternates]=vary?shuffle(stances):[pose,...stances.filter(index=>index!==pose)];
+  const preferred=child(identity,first);
+  const trySoloFirst=!vary || Math.random()<.28;
+  if(trySoloFirst){
+    const target=nearestSpace(preferred,true,vary);
+    if(target)return {target,piece:preferred};
+    yield;
+  }
+  const partners=availablePartners(vary);
+  for(const index of [first,first===2?3:2]){
+    const piece=child(identity,index);
+    for(const host of partners.slice(0,index===first?5:3)){
+      const target=groupFor(host,piece);
+      if(target)return {target,piece:target.piece};
+      yield;
+    }
+  }
+  for(const index of trySoloFirst?alternates:[first,...alternates]){
+    const piece=child(identity,index), target=nearestSpace(piece,true,vary);
+    if(target)return {target,piece};
+    yield;
+  }
+  // Retry tighter floor positions and the rest of the groups before ending the round.
+  for(const index of [first,...alternates]){
+    const piece=child(identity,index),target=nearestSpace(piece,true,vary,searchStep/2);
+    if(target)return {target,piece};
+    yield;
+  }
+  for(const index of [2,3]){
+    const piece=child(identity,index);
+    for(const host of partners){
+      const target=groupFor(host,piece);
+      if(target)return {target,piece:target.piece};
+      yield;
+    }
+  }
+  return null;
+}
+function searchSlice(search){
+  let step;
+  const deadline=performance.now()+7;
+  do {step=search.next();} while(!step.done && performance.now()<deadline);
+  return step;
 }
 function tickAuto(time) {
-  if(!auto || time<auto.time) return;
-  auto.time=time+55;
-  for(let i=0;i<2;i++) {
-    const personToPlace=person(0,true);
-    const options=[2,3,1,0].map(index=>child(personToPlace,index));
-    let best=null;
-    for(const piece of options) {
-      const trial=nearestSpace(piece,true);
-      if(!trial) continue;
-      const [width,depth]=footprint(piece,trial.turn);
-      const cost=(trial.support?-.4:0)+width*depth+trial.z*.035+piece.height*.025;
-      if(!best || cost<best.cost) best={piece,trial,cost};
-    }
-    if(parked.length && (parked.length%4===2 || !best)){
-      const seed=options[parked.length%2?2:1];
-      const trial=findCombo(seed);
-      if(trial)best={piece:trial.piece,trial};
-    }
-    if(!best) {
-      auto=null;
-      if(parked.length) {
-        demoFramed=true;
-        setView();
-        finish();
-      }
-      else refresh();
-      say(parked.length?'Auto-fill placed '+parked.length+' children. Look from the driver’s seat to see what disappears.':
-        'The demo found no space for the smallest child in this setup.');
-      return;
-    }
-    const {piece,trial}=best;
-    applyPlacement(trial,piece);
+  if(!auto || time<auto.time)return;
+  auto.search??=findMove(nextPerson,true);
+  const step=searchSlice(auto.search);
+  if(!step.done)return;
+
+  auto.search=null;
+  if(!step.value){
+    stopAuto();
+    finish(true);
+    return;
   }
+  const {target,piece}=step.value;
+  applyPlacement(target,piece);
+  auto.lastPiece=piece;
+  auto.time=time+(target.actors?850:90);
+  if(target.actors)say(target.title+' · '+target.action);
+  nextPerson=dealChild();
   refresh();
+}
+function checkMove(){
+  if(auto||moveCheck||tally||driver||!root.visible)return;
+  if(suggestedTarget){
+    commitPlacement(suggestedTarget,suggestedTarget.piece??current());
+    return;
+  }
+  moveCheck=nextCheck??findMove(nextPerson,false);
+  nextCheck=null;
+  aim(null);
+  refresh();
+  say('Checking poses, rotations and playgroups…');
+}
+function tickMoveCheck(){
+  if(!moveCheck)return;
+  const step=searchSlice(moveCheck);
+  if(!step.done)return;
+  moveCheck=null;
+  if(!step.value){finish(true);return;}
+  const {target,piece}=step.value;
+  if(!target.actors){pose=piece.pose;facing=target.turn;refreshCarry();}
+  suggestedTarget=target;
+  aim(null);
+  refresh();
+  say(target.actors?target.title+' · '+target.action+' Choose Place here to confirm.':
+    'There’s a spot if they '+(piece.pose===3?'lie down':piece.pose===2?'sit':piece.pose===1?'bend for the bucket':'stand')+'. Choose Place here to confirm.');
+}
+function tickNextCheck(){
+  if(!nextCheck||auto||moveCheck||tally||driver||!root.visible)return;
+  const step=searchSlice(nextCheck);
+  if(!step.done)return;
+  nextCheck=null;
+  if(!step.value)finish(true);
 }
 
 function hiddenKids() {
@@ -1294,31 +1447,54 @@ function say(message) {
   $('xrStatus').textContent = message;
 }
 function refresh() {
-  const piece=current();
+  const piece=auto?auto.lastPiece:current();
   refreshComboControls();
   visiblePlaced=parked.filter(piece=>!fits(piece,piece));
   const count=parked.length-visiblePlaced.length;
   for(const id of ['score','xrScore']) $(id).value=count;
-  for(const id of ['next','xrNext']) $(id).textContent=piece.poseLabel;
-  for(const id of ['speech','xrSpeech']) $(id).textContent=introduction(piece);
+  const best=personalBest();
+  $('bestScore').textContent=best?'Your best '+best:'No score yet';
+  const poseText=auto?(piece?piece.nickname+' · '+piece.poseLabel:'Dealing the crowd…'):piece.poseLabel;
+  for(const id of ['next','xrNext']) $(id).textContent=poseText;
+  if(!auto)for(const id of ['speech','xrSpeech']) $(id).textContent=introduction(piece);
+  $('pieceLabel').textContent=auto?'Last placed':'Child in play';
   const unplaced=mode!=='3d' && marks.length<2;
   for(const button of document.querySelectorAll('[data-auto]')) {
     button.disabled=unplaced || driver;
     button.textContent=auto?'Stop auto-fill':'Auto-fill wedge';
   }
-  for(const button of document.querySelectorAll('[data-pack]')) button.disabled=unplaced || tally || driver || Boolean(auto);
-  for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally || Boolean(auto);
-  for(const button of document.querySelectorAll('[data-stance],[data-skip]')) button.disabled=tally || Boolean(auto);
+  for(const button of document.querySelectorAll('[data-pack]')){
+    button.disabled=unplaced || tally || driver || Boolean(auto||moveCheck);
+    button.textContent=moveCheck?'Checking moves…':suggestedTarget?'Place here':'Find a move';
+  }
+  for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally || Boolean(auto||moveCheck);
+  for(const button of document.querySelectorAll('[data-stance],[data-rotate]')) button.disabled=tally || Boolean(auto||moveCheck);
+  showQueue();
   for(const id of ['tally','xrTally']) $(id).hidden=!tally;
   $('resultBox').hidden=$('xrResearch').hidden=!tally;
+  $('revealDriver').hidden=mode!=='3d';
+  $('replayEnding').hidden=mode!=='3d'||!tally||(ending&&ending.phase!=='result');
+  $('recordLine').hidden=!tally||!roundRecord;
+  $('recordLine').textContent=roundRecord;
+  showEstimate();
+  if(tally)updateTally(count);
+  updateDriverAside();
   board.visible=!driver;
   if(driver || tally || unplaced) aim(null);
   else if(carry.visible) aim(hovered);
   else showVisibility();
 }
 function resetGame() {
+  clearEnding();
   endGesture();
   auto=null;
+  moveCheck=null;
+  nextCheck=null;
+  driver=false;
+  noMoves=false;
+  usedAuto=false;
+  roundRecord='';
+  estimate=null;
   suggestedTarget=null;
   groupCache.clear();
   if(shownPlan)refreshCarry();
@@ -1327,10 +1503,16 @@ function resetGame() {
   visiblePlaced=[];
   parked=[];
   clear(kids);
-  deck=[];
-  nextPerson=person(0);
-  deck=deck.filter(type=>type!==0);
+  yardDressing.reset();
+  placementEffects.reset();
+  queue=[];
+  crowdSeed=Math.floor(Math.random()*4294967296);
+  nextInCrowd=crowd(crowdSeed);
+  nextPerson=dealChild();
   pose=0;
+  facing=0;
+  viewZoom=1;
+  setObstacles();
   tally=false;
   refreshCarry();
   aim(null);
@@ -1344,13 +1526,15 @@ function resetGame() {
 function advance() {
   suggestedTarget=null;
   groupCache.clear();
-  nextPerson=refill();
+  nextPerson=dealChild();
+  facing=0;
+  nextCheck=findMove(nextPerson,false);
   refreshCarry();
   refresh();
   aim(hovered);
 }
 function place(x,z) {
-  if(auto || tally || driver || (mode!=='3d' && marks.length<2)) return;
+  if(auto || moveCheck || tally || driver || (mode!=='3d' && marks.length<2)) return;
   const piece=current();
   const target=targetAt(x,z,piece);
   if(!candidate(target,piece)) {
@@ -1365,25 +1549,31 @@ function commitPlacement(target,piece) {
   applyPlacement(target,target.piece??piece);
   advance();
   say(target.actors?target.title+' · '+target.action+' '+formatShare(target.saved):
-    'Hidden. Aim the next child near a playmate or select Find combo.');
+    'One more child off your radar. Aim near a playmate or choose Find combo.');
 }
 function formatShare(saved){return 'Their floor footprints overlap by '+saved.toFixed(2)+' m².';}
 function applyPlacement(target,piece){
   endGesture();
   if(shownPlan)refreshCarry();
   groupCache.clear();
-  if(!target.actors){parked.push(drawKid(piece,target));return;}
+  placementEffects.place(target,Boolean(target.actors));
+  if(mode==='3d')yardDressing.add(sizes.width);
+  const group=recordPlacement(target,piece,drawKid);
+  if(group)beginGesture(group);
+}
+function recordPlacement(target,piece,makeChild) {
+  if(!target.actors){parked.push(makeChild(piece,target));return null;}
   const group={kind:target.kind,title:target.title,action:target.action,saved:target.saved,members:[]};
-  target.actors.forEach((a,i)=>{
+  target.actors.forEach(a=>{
     const expression=target.kind==='pile'&&a.target.level<target.actors.length?'worried':'laughing';
-    const fresh=drawKid(a.piece,a.target,a.original,expression);
+    const fresh=makeChild(a.piece,a.target,a.original,expression);
     const member=a.original??fresh;
     if(a.original)Object.assign(member,fresh);
     else parked.push(member);
     member.playgroup=group;group.members.push(member);
   });
   group.members.sort((a,b)=>a.level-b.level);
-  if(!auto)beginGesture(group);
+  return group;
 }
 
 // A playmate reaches in, makes contact, and the other child acknowledges them.
@@ -1453,55 +1643,296 @@ function updateGesture(time){
     for(let j=start+4;j<arm.end;j++)meshes[j].position.copy(member.components[j].point).add(shift);
   }
 }
-function finish() {
-  if(!parked.length || tally) return;
+function finish(exhausted=false) {
+  if((!parked.length && !exhausted) || tally) return;
   tally=true;
+  nextCheck=null;
+  noMoves=exhausted;
   suggestedTarget=null;
   groupFocus=null;demoFramed=true;setView();
   const count=hiddenKids().length;
-  const visible=parked.length-count;
-  const groups=[...new Set(parked.map(p=>p.playgroup).filter(Boolean))];
-  const ftReach=blindDistance(0);
-  const reach=Number.isFinite(ftReach)?' Ground first comes into view about '+(ftReach/.3048).toFixed(1)+' ft ahead.':'';
-  for(const id of ['tally','xrTally']) $(id).textContent=count+' hidden · '+visible+' visible · '+groups.length+
-    (groups.length===1?' playgroup.':' playgroups.')+reach+(mode==='3d'?' Switch to Driver’s view to check.':'');
-  say('All '+parked.length+' were right in front of the hood.');
+  roundRecord=saveRoundScore(count);
+  startEstimate(count);
+  say(!parked.length?'The driver can account for every child in this round.':
+    count===0?'Everyone made it into your field of view. Very inconvenient.':
+    count===1?'One child right in front of the hood. Surely that would be hard to miss.':
+      count+' children right in front of the hood. Surely a crowd that size would be hard to miss.');
   refresh();
+  if(mode==='3d')startEnding();
+}
+function updateTally(count) {
+  const groups=new Set(parked.map(piece=>piece.playgroup).filter(Boolean)).size;
+  const summary=count+' hidden · '+(parked.length-count)+' visible · '+groups+
+    (groups===1?' playgroup.':' playgroups.');
+  for(const id of ['tally','xrTally']) $(id).textContent=summary;
+}
+function scoreKey(){
+  const geometry=fields.map(([key])=>Math.round(sizes[key]*1000)).join('/');
+  return 'blindzone.best.v1/'+mode+'/'+profile?.name+'/'+geometry;
+}
+function personalBest(){
+  try{return Number(localStorage.getItem(scoreKey()))||0;}
+  catch{return 0;}
+}
+function saveRoundScore(count){
+  if(usedAuto)return 'Auto-fill round.';
+  const best=personalBest();
+  if(count>best){
+    try{localStorage.setItem(scoreKey(),String(count));}
+    catch{return '';}
+    return 'New personal best for this setup.';
+  }
+  if(best===0)return '';
+  if(count===best)return 'You matched your personal best.';
+  const gap=best-count;
+  return gap+' '+(gap===1?'child':'children')+' shy of your personal best.';
+}
+function startEstimate(score){
+  estimate={best:score,score,trial:0,search:null,next:crowd(crowdSeed),board:[],cache:new Map(),done:false};
+}
+function* benchmarkMove(identity,trial){
+  const order=trial?[3,2,1,0]:[2,3,1,0];
+  const partners=availablePartners(false).slice(0,4);
+  for(const index of order.slice(0,2)){
+    const piece=child(identity,index);
+    for(const host of partners){
+      const target=groupFor(host,piece);
+      if(target)return {target,piece:target.piece};
+      yield;
+    }
+  }
+  for(const index of order){
+    const piece=child(identity,index),target=nearestSpace(piece,true);
+    if(target)return {target,piece};
+    yield;
+  }
+  return null;
+}
+function tickEstimate(){
+  if(!estimate||estimate.done)return;
+  // The solver reads the current board. Substitute the benchmark board only
+  // during the synchronous search slice, so rendering and input keep the round.
+  const liveParked=parked,liveCache=groupCache;
+  parked=estimate.board;groupCache=estimate.cache;
+  try{
+    estimate.search??=benchmarkMove(estimate.next(),estimate.trial);
+    const step=searchSlice(estimate.search);
+    if(!step.done)return;
+    estimate.search=null;
+    if(step.value){
+      const {target,piece}=step.value;
+      recordPlacement(target,piece,placedChild);
+      groupCache.clear();
+      estimate.best=Math.max(estimate.best,parked.length);
+    }else if(++estimate.trial<2){
+      estimate.board=[];
+      estimate.cache=new Map();
+      estimate.next=crowd(crowdSeed);
+    }else {
+      estimate.done=true;
+      estimate.board=[];
+      estimate.cache.clear();
+    }
+  }finally{
+    parked=liveParked;groupCache=liveCache;
+  }
+  if(estimate.done)showEstimate();
+}
+function showEstimate(){
+  const result=$('potential'), xr=$('xrPotential');
+  result.hidden=xr.hidden=!tally||!estimate;
+  if(!tally||!estimate)return;
+  const {score,best,done}=estimate;
+  const message=!done?'Estimating this round’s potential…':best?
+    Math.round(score/best*100)+'% of estimated potential · '+score+' of '+best+' children hidden.':
+    'Estimated potential · 0 children hidden.';
+  if(result.textContent!==message)result.textContent=xr.textContent=message;
+}
+
+const dogCoat=material(0xc18956,{roughness:.86});
+const dogEars=material(0x885936,{roughness:.9});
+const dogChest=material(0xe7caa1,{roughness:.89});
+const dogCollar=material(0xb04c34,{roughness:.82});
+const ballRubber=material(0xb87a2c,{roughness:.82});
+
+function setObstacles(){
+  clear(streetProps);
+  obstacles=[];
+  const side=Math.random()<.5?-1:1;
+  const length=Math.min(5,blindDistance(0));
+  function add(x,z,width,height,depth,parts) {
+    if(Math.abs(x)+width>sizes.width*.5||z<depth||z+depth>length||height>forwardCeiling(z+depth))return;
+    const group=new T.Group();
+    group.position.set(x,0,z);
+    streetProps.add(group);
+    const bounds=[];
+    for(const [color,px,y,pz,w,h,d,blocking=true] of parts){
+      roundedPart(group,color,px,y,pz,w*2,h*2,d*2);
+      if(blocking)bounds.push({x:x+px,y,z:z+pz,w,h,d});
+    }
+    obstacles.push({group,x,z,side:Math.sign(x)||1,bounds});
+  }
+  // A seated dog and a ball occupy actual space, without affecting the child count.
+  add(side*sizes.width*.25,Math.max(.67,length*.23),.23,.59,.33,[
+    [dogCoat,0,.178,-.055,.132,.174,.176],
+    [dogChest,0,.297,.047,.107,.143,.098],
+    [dogCollar,0,.381,.059,.105,.023,.100,false],
+    [dogCoat,0,.468,.071,.107,.098,.113],
+    [dogChest,0,.449,.169,.069,.047,.071],
+    [ink,0,.464,.225,.041,.026,.020,false],
+    [dogEars,-.092,.449,.036,.045,.094,.051],
+    [dogEars,.092,.449,.036,.045,.094,.051],
+    [ink,-.044,.493,.164,.012,.012,.008,false],
+    [ink,.044,.493,.164,.012,.012,.008,false],
+    [dogCoat,-.067,.099,.136,.043,.093,.037],
+    [dogCoat,.067,.099,.136,.043,.093,.037],
+    [dogChest,-.067,.035,.160,.048,.034,.060],
+    [dogChest,.067,.035,.160,.048,.034,.060],
+    [dogEars,.122,.052,-.206,.121,.047,.098]
+  ]);
+  add(-side*sizes.width*.28,Math.max(.98,length*.39),.116,.23,.116,[
+    [ballRubber,0,.108,0,.108,.108,.108]
+  ]);
+  const ball=obstacles.find(prop=>prop.bounds.length===1);
+  if(ball){
+    const stripe=new T.Mesh(new T.TorusGeometry(.101,.009,6,28),shoe);
+    stripe.position.y=.108;stripe.rotateX(.36);stripe.rotateY(.51);ball.group.add(stripe);
+  }
+}
+
+const impactMarks=new T.Group();
+const impactRing=new T.RingGeometry(.82,1,28).rotateX(-Math.PI/2);
+const impactMaterial=new T.MeshBasicMaterial({color:0x963b31,transparent:true,opacity:.65,
+  side:T.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+root.add(impactMarks);
+
+function endingCaption(title,line,impact=false) {
+  $('endingCaption').hidden=false;
+  $('endingCaption').dataset.impact=String(impact);
+  $('endingTitle').textContent=title;
+  $('endingLine').textContent=line;
+}
+function updateDriverAside(){
+  const aside=$('driverAside');
+  aside.hidden=Boolean(ending)||!driver||!parked.length;
+  if(!aside.hidden)aside.textContent=visiblePlaced.length?'Wait. Where did they come from?':
+    'Looks clear from up here. Must be a very quiet neighborhood.';
+}
+function clearEnding(){
+  if(!ending)return;
+  for(const {piece} of ending.paths)piece.group.visible=true;
+  impactMarks.clear();
+  model.position.z=driverAvatar.position.z=0;
+  for(const obstacle of obstacles)obstacle.group.position.x=obstacle.x;
+  $('endingCaption').hidden=true;
+  ending=null;
+}
+function startEnding(){
+  if(mode!=='3d'||!tally)return;
+  clearEnding();
+  endGesture();
+  const paths=visiblePlaced.length?[]:parked.map(piece=>({
+    piece,contact:piece.z+piece.envelopes[piece.turn].near,hit:false
+  }));
+  const lastContact=Math.max(0,...paths.map(path=>path.contact));
+  ending={paths,lastContact,start:performance.now(),phase:'count',
+    reduced:window.matchMedia('(prefers-reduced-motion: reduce)').matches};
+  driver=false;
+  setView();
+  refresh();
+  const hidden=hiddenKids().length;
+  endingCaption(noMoves?'No move for the next child':'Round ended',
+    hidden+' '+(hidden===1?'child hidden.':'children hidden.'));
+}
+function tickEnding(time){
+  if(!ending||ending.phase==='result')return;
+  const elapsed=time-ending.start;
+  if(elapsed<1250)return;
+  if(ending.phase==='count'){
+    ending.phase='glance';
+    driver=true;
+    setView();
+    refresh();
+    endingCaption('From the driver’s seat',ending.paths.length?
+      '“Looks clear. I’m already late.”':'“Wait. There’s someone right in front of me.”');
+  }
+  if(elapsed<3200)return;
+  if(!ending.paths.length){
+    ending.phase='result';
+    endingCaption(parked.length?'The car stayed parked.':'Nobody was in the blind zone.',
+      parked.length?'The driver saw a child and stopped before pulling away.':'The next child was too large to hide in this setup.');
+    refresh();
+    return;
+  }
+  if(ending.phase==='glance'){
+    ending.phase='drive';
+    driver=false;
+    setView();
+    refresh();
+    board.visible=false;
+    endingCaption('The driver pulled away.','The children were still in front of the hood.');
+  }
+  const progress=ending.reduced?1:Math.min(1,(elapsed-3200)/2600);
+  for(const obstacle of obstacles)obstacle.group.position.x=obstacle.x+obstacle.side*
+    Math.min(1,progress*3.4)*sizes.width*.70;
+  const distance=ending.lastContact+inch(profile.length)*.8+1;
+  const z=distance*progress*progress;
+  model.position.z=driverAvatar.position.z=z;
+  for(const path of ending.paths){
+    if(path.hit||z<=path.contact)continue;
+    path.hit=true;
+    const {piece}=path;
+    piece.group.visible=false;
+    const mark=new T.Mesh(impactRing,impactMaterial);
+    mark.position.set(piece.x,.012,piece.z);
+    mark.scale.set(Math.max(.11,piece.radius),1,Math.max(.11,piece.depth));
+    mark.rotation.y=piece.turn*Math.PI/2;
+    impactMarks.add(mark);
+  }
+  if(progress===1){
+    ending.phase='result';
+    const count=ending.paths.length;
+    endingCaption(count===1?'One child was run over.':count+' children were run over.',
+      'They were in the vehicle’s path the whole time. The hood kept them out of view.',true);
+    refresh();
+    board.visible=false;
+  }
 }
 for(const button of document.querySelectorAll('[data-auto]')) button.onclick=startAuto;
 for(const button of document.querySelectorAll('[data-combo]')) button.onclick=previewCombo;
 for(const button of document.querySelectorAll('[data-stance]')) button.onclick=cyclePose;
+for(const button of document.querySelectorAll('[data-rotate]')) button.onclick=rotatePiece;
 window.addEventListener('keydown',event=>{
-  if(!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='r' &&
-    !event.target.closest('input, select, textarea, [contenteditable]')) cyclePose();
+  if(event.repeat||event.ctrlKey||event.metaKey||event.altKey||
+    event.target.closest('input, select, textarea, [contenteditable]'))return;
+  if(event.key.toLowerCase()==='r')cyclePose();
+  if(event.key.toLowerCase()==='q')rotatePiece();
 });
-for(const button of document.querySelectorAll('[data-skip]')) button.onclick=()=>{
-  advance();
-  say('Next child ready.');
-};
-for(const button of document.querySelectorAll('[data-finish]')) button.onclick=finish;
+for(const button of document.querySelectorAll('[data-finish]')) button.onclick=()=>finish();
 for(const button of document.querySelectorAll('[data-reset]')) button.onclick=resetGame;
-document.querySelector('[data-pack]').onclick=()=>{
-  const target=nearestSpace();
-  if(target) commitPlacement(target,current());
-  else say('This child has no open space in that posture. Try a lower pose or choose the next child.');
-};
+for(const button of document.querySelectorAll('[data-pack]')) button.onclick=checkMove;
 
 function setView() {
   if (mode !== '3d') return;
   $('overview').hidden=!groupFocus||driver;
+  if(!driver&&viewZoom!==1&&!ending)$('overview').hidden=false;
   if(driver) {
     camera.position.copy(eye());
     camera.lookAt(sizes.offset,sizes.hood*.76,5);
+  } else if(ending?.phase==='drive'||(ending?.phase==='result'&&ending.paths.length)){
+    const z=ending.lastContact*.44;
+    const distance=Math.max(6,ending.lastContact*.86+3)*Math.max(1,.84/camera.aspect);
+    camera.position.set(distance,distance*.42,z+distance*.53);
+    camera.lookAt(0,.50,z);
   } else if(groupFocus){
     const {x,y,z,distance}=groupFocus;
-    const d=distance*Math.max(1,.8/camera.aspect);
+    const d=distance*Math.max(1,.8/camera.aspect)*viewZoom;
     camera.position.set(x+d*Math.sin(azimuth)*Math.cos(altitude),y+d*Math.sin(altitude),z+d*Math.cos(azimuth)*Math.cos(altitude));
     camera.lookAt(x,y,z);
   } else {
     const span=demoFramed?Math.max(2,...parked.map(piece=>piece.z+piece.depth)):0;
     const focusZ=demoFramed?(span-inch(profile.length))/2:.35;
-    const distance=Math.max(6.5,demoFramed?(span+inch(profile.length))*.85:0)*Math.max(1,.85/camera.aspect);
+    const distance=Math.max(6.5,demoFramed?(span+inch(profile.length))*.85:0)*Math.max(1,.85/camera.aspect)*viewZoom;
     camera.position.set(distance*Math.sin(azimuth)*Math.cos(altitude),distance*Math.sin(altitude),
       focusZ+distance*Math.cos(azimuth)*Math.cos(altitude));
     camera.lookAt(0,.42,focusZ);
@@ -1511,18 +1942,33 @@ function setView() {
 }
 function syncView() {
   model.visible=neighborhood.visible=mode==='3d';
+  streetProps.visible=mode==='3d';
   driverAvatar.visible=mode==='3d' && !driver;
 
   $('driver').setAttribute('aria-pressed',String(driver));
   $('driver').textContent=driver?'Street view':'Driver’s view';
+  $('revealDriver').textContent=driver?'Back to street view':'Take the driver’s seat';
 }
 $('driver').onclick = () => {
+  clearEnding();
   driver = !driver;
-  if(driver) auto=null;
+  if(driver){stopAuto();moveCheck=null;}
   setView();
   refresh();
 };
-$('overview').onclick=()=>{groupFocus=null;setView();};
+$('revealDriver').onclick=()=>{
+  const inEnding=ending!==null;
+  if(inEnding){
+    clearEnding();
+    driver=true;
+    setView();
+    refresh();
+  }else $('driver').click();
+  screen.closest('.stage').scrollIntoView({block:'start'});
+  $('driver').focus({preventScroll:true});
+};
+$('replayEnding').onclick=startEnding;
+$('overview').onclick=()=>{groupFocus=null;viewZoom=1;setView();};
 function pointerRay(x,y) {
   const bounds = screen.getBoundingClientRect();
   ray.setFromCamera(new T.Vector2((x-bounds.left)/bounds.width*2-1,1-(y-bounds.top)/bounds.height*2),camera);
@@ -1530,6 +1976,14 @@ function pointerRay(x,y) {
 }
 let drag;
 const canvas=renderer.domElement;
+canvas.addEventListener('wheel',event=>{
+  if(mode!=='3d'||driver||ending||event.ctrlKey)return;
+  event.preventDefault();
+  const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?screen.clientHeight:1);
+  viewZoom=T.MathUtils.clamp(viewZoom*Math.exp(delta*.0012),.48,2.15);
+  setView();
+  aim(pointerAim(event.clientX,event.clientY));
+},{passive:false});
 canvas.oncontextmenu=e=>{
   e.preventDefault();
   cyclePose();
@@ -1539,6 +1993,9 @@ canvas.onpointerdown=e=>{
   if(!e.isPrimary || e.button!==0) return;
   suggestedTarget=null;
   refreshComboControls();
+  for(const button of document.querySelectorAll('[data-pack]')){
+    if(!moveCheck)button.textContent='Find a move';
+  }
   pointerRay(e.clientX,e.clientY);
   const piece=marks.length===2 || mode==='3d' ? pickedKid() : null;
   const grip=groundPoint(e.clientX,e.clientY);
@@ -1593,10 +2050,15 @@ function restartAlignment() {
   refresh();
 }
 function setMode(next) {
+  clearEnding();
   mode = next;
+  estimate=null;
+  viewZoom=1;
   groupFocus=null;$('overview').hidden=true;
   suggestedTarget=null;
-  auto=null;
+  stopAuto();
+  moveCheck=null;
+  nextCheck=null;
   aim(null);
   root.position.set(0,0,0);
   root.rotation.set(0,0,0);
@@ -1857,7 +2319,12 @@ renderer.setAnimationLoop((time,frame) => {
     }
   }
   tickAuto(time);
+  tickMoveCheck();
+  tickNextCheck();
+  tickEnding(time);
+  tickEstimate();
   updateGesture(time);
+  placementEffects.update(time);
   camera.updateMatrixWorld();
   updateSpeech();
   renderer.render(scene,camera);
