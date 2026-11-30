@@ -1780,6 +1780,7 @@ function setPuzzleControls(active){
     $('puzzleGuide').hidden=true;
     $('puzzleAimMarks').hidden=true;
     $('puzzleAimMarks').replaceChildren();
+    $('puzzleTutorialCue').hidden=true;
     screen.removeAttribute('data-aiming');
     $('puzzleDriverSpeech').hidden=true;
   }
@@ -1970,11 +1971,11 @@ function puzzleHead(piece){
   return atJoint({piece,target:piece},piece.head);
 }
 function updatePuzzleAimMarks(){
-  const layer=$('puzzleAimMarks');
+  const layer=$('puzzleAimMarks'),cue=$('puzzleTutorialCue');
   const editable=puzzle?.phase==='setup'&&puzzle.winAt==null&&!driver&&mode==='3d';
   screen.toggleAttribute('data-aiming',editable);
   layer.hidden=!editable;
-  if(layer.hidden)return;
+  if(layer.hidden){cue.hidden=true;return;}
   const indices=puzzle.nearby;
   for(let i=puzzle.marks.length;i<indices.length;i++){
     const node=document.createElement('span');
@@ -1983,6 +1984,8 @@ function updatePuzzleAimMarks(){
     puzzle.marks.push({node});
   }
   const {clientWidth:width,clientHeight:height}=screen;
+  const teaching=puzzle.index===0&&!puzzle.moved&&puzzle.keyFocus==null;
+  let demonstration;
   for(const [slot,mark] of puzzle.marks.entries()){
     const index=indices[slot];
     const point=index===undefined?null:puzzleHead(parked[index]).project(camera);
@@ -1995,6 +1998,15 @@ function updatePuzzleAimMarks(){
     mark.node.style.top=`${mark.y}px`;
     mark.node.toggleAttribute('data-back',index===puzzle.previous);
     mark.node.toggleAttribute('data-focus',index===puzzle.keyFocus);
+    if(teaching&&index===puzzle.goalIndex)demonstration=mark;
+  }
+  // Anchor the prompt to the playable target so it follows the board camera.
+  cue.hidden=!demonstration;
+  if(demonstration){
+    cue.style.left=`${demonstration.x}px`;
+    cue.style.top=`${demonstration.y}px`;
+    cue.toggleAttribute('data-touch',touchInput);
+    cue.toggleAttribute('data-flip',demonstration.x>=48);
   }
 }
 function updatePuzzleControls(){
@@ -2022,7 +2034,7 @@ function updatePuzzleControls(){
   if(editable){
     const goal=parked[puzzle.goalIndex].nickname;
     const focused=parked[puzzle.keyFocus];
-    instruction=puzzle.index===0?`Tap ${goal} to aim ${piece.nickname}`:`Choose a nearby target for ${piece.nickname}`;
+    instruction=puzzle.index===0?`${touchInput?'Tap':'Click'} ${goal} to aim ${piece.nickname}`:`Choose a nearby target for ${piece.nickname}`;
     if(focused)instruction=`${puzzle.keyFocus===puzzle.previous?'Back to':'Aim at'} ${focused.nickname} · Enter`;
     puzzleAim.position.set(piece.x,.018,piece.z);
     puzzleAim.scale.setScalar(T.MathUtils.clamp(piece.radius+.15,.25,.38));
@@ -3493,7 +3505,8 @@ $('revealDriver').onclick=()=>{
 };
 $('replayEnding').onclick=startEnding;
 $('startRound').onclick=beginRound;
-$('startPuzzle').onclick=()=>{
+$('startPuzzle').onclick=event=>{
+  if(event.pointerType)touchInput=event.pointerType==='touch';
   puzzleFullscreen.enter();
   startPuzzle(0);
 };
@@ -3543,7 +3556,7 @@ function markedPuzzleChild(event,bounds,radius){
 function pickedPuzzleChild(event){
   const bounds=screen.getBoundingClientRect();
   const touch=event.pointerType==='touch';
-  const hit=markedPuzzleChild(event,bounds,13)??pickedKid()??markedPuzzleChild(event,bounds,touch?22:15);
+  const hit=markedPuzzleChild(event,bounds,19)??pickedKid()??(touch?markedPuzzleChild(event,bounds,22):null);
   if(hit)return hit;
   // Leave a little room around small models when the whole driveway is in view.
   let radius=event.pointerType==='touch'?14:7,nearest=null;

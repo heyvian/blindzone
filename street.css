@@ -290,13 +290,14 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 }
 .puzzle-aim-key::before { --corner: 4px; width: 11px; height: 11px; content: ""; }
 .puzzle-aim-mark {
+  --corner: 7px;
+  --stroke: 3px;
   position: absolute;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   translate: -50% -50%;
   color: var(--puzzle-cyan);
-  opacity: .67;
-  filter: drop-shadow(0 1px 1px #183740a6);
+  filter: drop-shadow(0 1px 1px #112d3c) drop-shadow(0 0 1px #112d3c);
 }
 .puzzle-aim-mark[data-back] {
   z-index: 1;
@@ -319,7 +320,62 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   opacity: 1;
 }
 @media (max-width: 640px) {
-  .puzzle-aim-mark { --corner: 5px; width: 18px; height: 18px; }
+  .puzzle-aim-mark { --corner: 6px; width: 22px; height: 22px; }
+}
+.puzzle-tutorial-cue {
+  position: absolute;
+  z-index: 3;
+  width: 1px;
+  height: 1px;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.puzzle-tutorial-cue[data-flip] { scale: -1 1; }
+.puzzle-tutorial-cue::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 27px;
+  height: 27px;
+  border: 2px solid var(--puzzle-cyan);
+  border-radius: 50%;
+  box-shadow: 0 0 3px #112d3c;
+  translate: -50% -50%;
+  opacity: 0;
+  animation: tutorial-ripple 1.8s ease-out infinite;
+  content: "";
+}
+.puzzle-tutorial-pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(11px, 9px);
+  animation: tutorial-pointer 1.8s ease-in-out infinite;
+}
+.puzzle-tutorial-pointer svg {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 26px;
+  height: 29px;
+  fill: #fffbf0;
+  stroke: #112d3c;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 2px #112d3c99);
+}
+.puzzle-tutorial-pointer .puzzle-tutorial-hand { display: none; left: -10px; }
+.puzzle-tutorial-cue[data-touch] .puzzle-tutorial-cursor { display: none; }
+.puzzle-tutorial-cue[data-touch] .puzzle-tutorial-hand { display: block; }
+@keyframes tutorial-pointer {
+  0%, 78%, 100% { transform: translate(19px, 16px); }
+  33%, 52% { transform: translate(0, 0); }
+  43% { transform: scale(.89); }
+}
+@keyframes tutorial-ripple {
+  0%, 40% { opacity: 0; scale: .72; }
+  43% { opacity: .95; scale: .72; }
+  68%, 100% { opacity: 0; scale: 1.55; }
 }
 .puzzle-endpoints { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
 #puzzleEndpoints .puzzle-pin {
@@ -869,4 +925,7 @@ main:has(.stage[data-immersive]) > :not(.layout) { visibility: hidden; }
   .stage:is([data-immersive], :fullscreen) #puzzleCharacter { font-size: .77rem; }
 }
 @media (pointer: coarse) { kbd { display: none; } }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  .puzzle-tutorial-pointer, .puzzle-tutorial-cue::before { animation: none; }
+}
