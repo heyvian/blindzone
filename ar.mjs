@@ -891,7 +891,8 @@ function child(person,pose,role=null){
 // style vary independently, and every posture reuses that body's limb lengths.
 // The same component layout drives the render, collision and ghost silhouette.
 function buildChild(person,pose,role) {
-  const {age,cm,width}=types[person.type];
+  const {age,cm:baseHeight,width}=types[person.type];
+  const cm=Math.round(baseHeight*(person.heightScale??1));
   const tall=cm/100, w=ft(width)*(person.build??1);
   const upperWidth=w*(person.shoulders??1),hipWidth=w*(person.hips??1);
   const torsoDepth=w*(person.torsoDepth??1);
@@ -1054,6 +1055,8 @@ function buildChild(person,pose,role) {
   }
   for(const part of components){
     const {half,direction,pitch,yaw}=part;
+    const fit=person.garmentFit?.[part.kind];
+    if(fit)half.multiply(v(...fit));
     part.axes=[v(half.x,0,0),v(0,half.y,0),v(0,0,half.z)];
     if(direction){const q=new T.Quaternion().setFromUnitVectors(v(0,1,0),direction);part.axes.forEach(a=>a.applyQuaternion(q));}
     if(pitch)part.axes.forEach(a=>a.applyAxisAngle(v(1,0,0),pitch));
@@ -1659,10 +1662,11 @@ function makePuzzleLayout(level){
   const planned=[],solution=[];
   const activeToys=new Set(Object.values(reactionProps));
   function puzzlePerson(type,pose,kind,character){
-    const identity=person(type,rng),profile=namedCast[character];
+    const profile=namedCast[character],bodyType=profile?.type??type;
+    const identity=person(bodyType,rng);
     if(profile){
       const seed=[...character].reduce((code,letter)=>Math.imul(code,31)+letter.charCodeAt(0),7);
-      Object.assign(identity,person(type,seededRandom(seed)),{shorts:false,glasses:false},profile.look,
+      Object.assign(identity,person(bodyType,seededRandom(seed)),{shorts:false,glasses:false},profile.look,
         {character,nickname:profile.name});
     }
     const prop=profile?.prop??reactionProps[kind];

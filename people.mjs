@@ -186,6 +186,33 @@ const namedHair={
   victoria:new T.MeshStandardMaterial({color:0x211c23,roughness:.57}),
   alix:new T.MeshStandardMaterial({color:0x674127,roughness:.64})
 };
+let victoriaHair;
+function texturedVictoriaHair(){
+  if(victoriaHair)return victoriaHair;
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+  const context=canvas.getContext('2d');
+  context.fillStyle='#27222a';context.fillRect(0,0,256,256);
+  context.lineCap='round';
+  // Layer short, uneven ripples over longer waves. The same texture wraps
+  // the cap and locks, keeping their silhouettes and part line intact.
+  for(let i=0;i<64;i++)for(let row=0;row<5;row++){
+    const x=4*i+2*Math.sin(i*2.14+row),y=52*row+13*Math.sin(i*2.39);
+    const wave=4+2*Math.sin(i*1.81+row*.84);
+    context.strokeStyle=['#16141a','#3d3540','#312b35','#211d25'][Math.abs(i*7+row*3)%4];
+    context.lineWidth=1.7+(i%3)*.52;
+    for(const offset of [-256,0,256]){
+      const start=x+offset;
+      context.beginPath();context.moveTo(start,y-17);
+      context.bezierCurveTo(start-wave*2,y-2,start+wave*1.8,y+10,start+wave*.35,y+24);
+      context.quadraticCurveTo(start-wave*1.8,y+42,start+wave*.5,y+56);
+      context.stroke();
+    }
+  }
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.wrapS=T.RepeatWrapping;
+  const relief=new T.CanvasTexture(canvas);relief.wrapS=T.RepeatWrapping;
+  victoriaHair=new T.MeshStandardMaterial({map,bumpMap:relief,bumpScale:.035,roughness:.75});
+  return victoriaHair;
+}
 const frames={
   odin:new T.MeshStandardMaterial({color:0x161719,roughness:.42}),
   kelly:new T.MeshStandardMaterial({color:0x473e32,roughness:.46}),
@@ -357,8 +384,9 @@ export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='ne
   const head=adult?headShape(type,features,true,expression):null;
   const hairMaterial=namedHair[character]||hair;
   const scalp=head?(y,index)=>scalpPoint(head,y,index):cartoonFace(g,skin,hairMaterial,eyes,expression,glasses,features,character);
+  const strands=character==='victoria'?texturedVictoriaHair():hairMaterial;
   if(character!=='odin'){
-    const cap=new T.Mesh(hairMesh(scalp,style,adult?'adult':'child',features,character),hairMaterial);
+    const cap=new T.Mesh(hairMesh(scalp,style,adult?'adult':'child',features,character),strands);
     if(haircuts[character])cap.name='Hair ('+character+')';
     g.add(cap);
   }
@@ -378,7 +406,7 @@ export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='ne
       lock.scale.set(w,h,d);
       g.add(lock);
     }else{
-      lock=dot(g,character==='solveig'&&i%2?braidShade:hairMaterial,x,y,z,w,h,d);
+      lock=dot(g,character==='solveig'&&i%2?braidShade:strands,x,y,z,w,h,d);
     }
     lock.rotation.z=x*.12;
     if(character==='solveig'&&i===locks.length-1)dot(g,braidTie,x,y-.063,z,w*.95,.031,d*.95).name='Braid tie';

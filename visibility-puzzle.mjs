@@ -47,8 +47,8 @@ export const puzzles=[
   {name:'Level 4 · Explorer',vehicle:'2019 Ford Explorer',seconds:50,seed:207,guests:['alix'],actors:[
     {name:'Sana',kind:'water',type:0,pose:2,x:-.29,z:.75,turn:2,solved:0},
     {name:'Kai',kind:'ball',type:0,pose:2,x:-.29,z:1.80,turn:1,solved:0},
-    {name:'Victoria',character:'victoria',kind:'blocks',type:1,x:-.29,z:2.85,turn:2,solved:1},
-    {name:'Solveig',character:'solveig',kind:'stand',accepts:'blocks',type:3,x:.46,z:2.85,turn:0,solved:0,
+    {name:'Victoria',character:'victoria',kind:'blocks',x:-.29,z:2.85,turn:2,solved:2},
+    {name:'Solveig',character:'solveig',kind:'stand',accepts:'blocks',x:.46,z:2.85,turn:0,solved:0,
       cue:'has a sealed seed pot. A falling house block can crack it open.',
       response:'gets a seed pot cracked open by a falling house block.',
       payoff:'beanstalk',goal:'grow a beanstalk into the driver’s view'}
@@ -70,9 +70,9 @@ export const puzzles=[
   {name:'Level 6 · Suburban',vehicle:'2023 Chevrolet Suburban',seconds:42,seed:230,guests:['odin','fawn'],actors:[
     {name:'Sana',kind:'water',type:0,pose:2,x:-.28,z:.72,turn:2,solved:0},
     {name:'Kai',kind:'ball',type:0,pose:2,x:-.28,z:1.77,turn:3,solved:0},
-    {name:'Victoria',character:'victoria',kind:'blocks',type:1,pose:2,x:-.28,z:2.84,turn:2,solved:0},
+    {name:'Victoria',character:'victoria',kind:'blocks',pose:2,x:-.28,z:2.84,turn:2,solved:0},
     {name:'Ari',kind:'ears',type:0,pose:2,x:-.28,z:3.92,turn:1,solved:0},
-    {name:'Alix',character:'alix',kind:'lecture',type:1,pose:4,x:-.28,z:4.98,turn:2,solved:1},
+    {name:'Alix',character:'alix',kind:'lecture',pose:4,x:-.28,z:4.98,turn:0,solved:0},
     {name:'Ellis',kind:'plane',accepts:'lecture',type:0,x:.43,z:4.98,turn:0,solved:2,
       cue:'needs a loose page to fold into a plane.',response:'folds a page from Alix’s paper storm into a plane.'},
     {name:'Leila',kind:'stand',accepts:'plane',type:6,pose:4,x:.43,z:3.72,turn:0,solved:0,

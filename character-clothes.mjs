@@ -165,12 +165,19 @@ function streetJacket(context){
     context.fillStyle='#d2e5e1';context.fillRect(x,y,10,10);
   }
 }
+function streetSleeve(context){
+  context.fillStyle='#70819d';context.fillRect(0,0,width,height);
+  context.fillStyle='#3d5062';context.fillRect(0,0,width,31);
+  context.fillStyle='#bad8d9';context.fillRect(0,34,width,51);
+  context.fillStyle='#f3ca68';context.fillRect(0,85,width,8);
+}
 function cargo(context){
   jeans(context);
   for(const x of [48,172]){
-    context.fillStyle='#929595';context.fillRect(x,73,30,47);
-    stitch(context,x+2,77,26,38,'#e7d9ad');
-    context.fillStyle='#f3cc74';context.fillRect(x+12,71,7,15);
+    context.fillStyle='#8e959b';context.fillRect(x,78,39,65);
+    stitch(context,x+2,83,35,56,'#e7d9ad');
+    context.fillStyle='#68747a';context.fillRect(x-2,74,43,13);
+    context.fillStyle='#f3cc74';context.fillRect(x+16,84,7,15);
   }
 }
 function plainBand(context){
@@ -184,7 +191,7 @@ const wardrobe={
   fawn:{top:[0xffd1e2,fawnTee],sleeves:[0xffd1e2,plainBand],lower:[0x776788,jeans],shoes:0xd1b7f4},
   victoria:{top:[0xf8dec7,floral],lower:[0x495d82,jeans],shoes:0xe5cab6,slim:true},
   kelly:{top:[0xd2acc3,cardigan],sleeves:[0xd2acc3,knit],lower:[0x6f768f,jeans],shoes:0xdcc2b3,long:true},
-  alix:{top:[0x9acabf,streetJacket],lower:[0x7c7f95,cargo],shoes:0xe1dabf,long:true},
+  alix:{top:[0x9acabf,streetJacket],sleeves:[0x9acabf,streetSleeve],lower:[0x7c7f95,cargo],shoes:0xe1dabf,long:true},
   odin:{top:[0x8fa06c,plainBand],lower:[0x646c68,jeans],shoes:0xadb3a2}
 };
 function clothMaterial(color,pattern){

@@ -7,16 +7,18 @@ export const namedCast={
     look:{skinColor:0xd99b72,hairStyle:5,hairColor:5,features:1,shirt:5,build:.90,shorts:true}},
   victoria:{name:'Victoria',type:4,prop:'house-blocks',action:'Stacking little houses',
     lines:['A porch on top of a roof still counts as architecture.'],
-    look:{skinColor:0xf0c3a5,hairStyle:5,hairColor:5,features:2,shirt:0,build:.78,shoulders:.91,hips:.90,torsoDepth:.88}},
+    look:{skinColor:0xf0c3a5,hairStyle:5,hairColor:5,features:2,shirt:0,heightScale:1.035,build:.78,shoulders:.91,hips:.90,torsoDepth:.88}},
   odin:{name:'Odin',type:5,prop:'story',action:'Telling a tall tale',
     lines:['AND THEN I SURFED THE AVALANCHE!', 'The moose asked ME for directions.',
       'I could’ve outrun that tornado if my shoelace hadn’t come loose.', 'That’s how I got banned from the moon.'],
     look:{skinColor:0xf2bd98,hairStyle:0,hairColor:3,features:0,shirt:2,build:1.07,shoulders:1.12,torsoDepth:1.09}},
   kelly:{name:'Kelly',type:1,prop:'clipboard',action:'Drawing a safety plan',
     lines:['If this goes wrong, everyone meets by the tree. I drew a map.'],
-    look:{skinColor:0xeab796,hairStyle:5,hairColor:1,features:0,shirt:3,glasses:true,longSleeves:true}},
+    look:{skinColor:0xeab796,hairStyle:5,hairColor:1,features:0,shirt:3,heightScale:1.075,glasses:true,longSleeves:true}},
   alix:{name:'Alix',type:4,prop:'book',action:'Reading',
     lines:['I’m at the good part. Can it wait until the end of the chapter?'],
     look:{skinColor:0xf3c5ad,hairStyle:5,hairColor:1,features:2,shirt:1,glasses:true,longSleeves:true,
-      build:.81,shoulders:.90,hips:.90,torsoDepth:.91}}
+      build:.81,shoulders:.90,hips:.90,torsoDepth:.91,
+      garmentFit:{jersey:[1.19,1.045,1.15],sleeve:[1.20,1.03,1.19],arm:[1.21,1,1.22],
+        elbow:[1.25,1,1.28],forearm:[1.40,1,1.29],pelvis:[1.12,1,1.11],thigh:[1.26,1,1.21],calf:[1.54,1,1.46]}}}
 };
