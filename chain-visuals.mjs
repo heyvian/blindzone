@@ -9,8 +9,12 @@ export function createChainVisuals(root){
   group.name='Chain reactions';
   root.add(group);
 
-  const water=waterDrops([[0,0,.08,.071],[.051,.057,0,.035],[-.054,.031,-.026,.042],
-    [.095,.102,-.085,.023],[-.091,.081,-.102,.027],[.012,.06,-.13,.026]]);
+  const water=new T.Group();
+  const spray=waterDrops([[0,0,.08,.078],[.051,.057,0,.045],[-.054,.031,-.026,.049],
+    [.095,.102,-.085,.030],[-.091,.081,-.102,.037],[.012,.06,-.16,.034]]);
+  const wetRing=new T.Mesh(new T.RingGeometry(.105,.134,26).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({color:0xb7f3ff,transparent:true,depthWrite:false}));
+  water.add(spray,wetRing);
   const ball=makeProp('ball',0xf7684e,1.43);
   for(const part of ball.children)part.position.y-=.106;
 
@@ -121,9 +125,13 @@ export function createChainVisuals(root){
     switch(kind){
       case 'water': {
         const burst=moving?smoothstep(progress,.72,.98):travel;
-        position(water,reach*travel,Math.min(.29,height*.54)+.12*Math.sin(Math.PI*travel));
-        water.rotation.set(0,yaw,.48*burst);
-        water.scale.set(1+burst*1.5,1+burst*.65,1-.72*burst).multiplyScalar(energy);
+        position(spray,reach*travel,Math.min(.29,height*.54)+.12*Math.sin(Math.PI*travel));
+        spray.rotation.set(0,yaw,.48*burst);
+        spray.scale.set(1+burst*1.5,1+burst*.65,1-.72*burst).multiplyScalar(quiet?.88:1.12);
+        wetRing.visible=Boolean(target&&burst>0);
+        position(wetRing,reach,.018);
+        wetRing.scale.setScalar((quiet?.96:1.35)+burst*.65);
+        wetRing.material.opacity=.8-.43*burst;
         break;
       }
       case 'ball': {

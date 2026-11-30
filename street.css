@@ -200,7 +200,7 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 }
 .layout[data-puzzle] .puzzle-guide { display: flex; }
 #puzzleRotateInstruction { display: inline-flex; align-items: center; gap: 6px; color: var(--yellow-light); }
-#puzzleRotateInstruction span { font: 700 1.35em/1 system-ui, sans-serif; }
+.puzzle-guide[data-aiming] #puzzleRotateInstruction { color: #bdefff; }
 .puzzle-live-key { display: inline-flex; align-items: center; gap: 5px; color: var(--console-text); font-size: .74rem; }
 .puzzle-live-key::before {
   width: .72em;
@@ -213,7 +213,7 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 #puzzleCast, #puzzleTarget {
   width: clamp(8rem, 28cqw, 13rem);
   min-width: 0;
-  min-height: 35px;
+  min-height: 42px;
   padding: 4px 6px;
   border-color: #6d8277;
   background: #24362d;
