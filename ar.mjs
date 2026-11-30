@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {makeNeighborhood} from './neighborhood.mjs';
 
 import {vehicles,testSource,testChart} from './vehicles.mjs';
 import {exterior,lampShapes,rearShapes} from './exterior.mjs';
@@ -34,10 +35,10 @@ const driverAvatar=new T.Group();
 const board = new T.Group();
 const kids = new T.Group();
 const carry=new T.Group();
-const floor=new T.Mesh(new T.PlaneGeometry(70,70),new T.MeshStandardMaterial({color:0x2d3942,roughness:1}));
-floor.rotation.x=-Math.PI/2;
-floor.position.y=-.016;
-scene.add(floor);
+const neighborhood=makeNeighborhood();
+const sky=new T.Color(0xbcd9e5);
+const neighborhoodFog=new T.Fog(0xbcd9e5,23,68);
+scene.add(neighborhood);
 root.add(model,driverAvatar,board,kids,carry);
 scene.add(root,new T.HemisphereLight(0xeaf4ff,0x756452,2.3));
 const sun = new T.DirectionalLight(0xffffff,2);
@@ -1380,7 +1381,7 @@ function setView() {
   camera.updateMatrixWorld();
 }
 function syncView() {
-  model.visible=floor.visible=mode==='3d';
+  model.visible=neighborhood.visible=mode==='3d';
   driverAvatar.visible=mode==='3d' && !driver;
   glass.visible=!driver;
   $('driver').setAttribute('aria-pressed',String(driver));
@@ -1474,7 +1475,8 @@ function setMode(next) {
   $('scan').hidden = $('align').hidden = mode!=='camera';
   $('camera').textContent = mode==='camera'?'Stop camera':'Use camera';
   $('mode').textContent = { '3d':'3D demo · playable without a camera',camera:'Camera overlay · keep the phone still after aligning',xr:'Ground-tracked AR · dimensions in real-world units' }[mode];
-  scene.background = mode==='3d'?new T.Color(0x222d36):null;
+  scene.background=mode==='3d'?sky:null;
+  scene.fog=mode==='3d'?neighborhoodFog:null;
   if(mode==='3d') {
     marks = [];
     setView();
