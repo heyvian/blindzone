@@ -3,6 +3,7 @@ import {makeProp,waterDrops} from './play-props.mjs';
 import {directionAt} from './visibility-puzzle.mjs';
 
 const {lerp,smoothstep}=T.MathUtils;
+export const beanstalkHeight=3.05;
 
 export function createChainVisuals(root){
   const group=new T.Group();
@@ -12,9 +13,10 @@ export function createChainVisuals(root){
   const water=new T.Group();
   const spray=waterDrops([[0,0,.08,.078],[.051,.057,0,.045],[-.054,.031,-.026,.049],
     [.095,.102,-.085,.030],[-.091,.081,-.102,.037],[.012,.06,-.16,.034]]);
+  const jet=waterDrops(Array.from({length:26},(_,i)=>[0,0,0,.017+(i%5)*.006,1.15]));
   const wetRing=new T.Mesh(new T.RingGeometry(.105,.134,26).rotateX(-Math.PI/2),
     new T.MeshBasicMaterial({color:0xb7f3ff,transparent:true,depthWrite:false}));
-  water.add(spray,wetRing);
+  water.add(spray,jet,wetRing);
   const ball=makeProp('ball',0xf7684e,1.43);
   for(const part of ball.children)part.position.y-=.106;
 
@@ -22,7 +24,8 @@ export function createChainVisuals(root){
   const cube=new T.BoxGeometry(.105,.105,.105);
   const colors=[0xf2b449,0xed775b,0x68bca7,0x949be6];
   const bricks=colors.map(color=>new T.Mesh(cube,new T.MeshStandardMaterial({color,roughness:.64})));
-  const houseStack=[[-.056,.009],[.056,.009],[-.056,.061],[.056,.061],[-.056,.113],[.056,.113],[0,.168]];
+  const houseStack=Array.from({length:13},(_,i)=>[(i<4?(i%2?1:-1)*.042:Math.sin(i*1.74)*.072),
+    i<4?.037+Math.floor(i/2)*.070:.12+(i-3)*.079]);
   const houseBricks=houseStack.map((_,index)=>{
     const isRoof=index===houseStack.length-1;
     const piece=makeProp(isRoof?'house-roof':'house-block',colors[index%colors.length],1.28);
@@ -31,13 +34,24 @@ export function createChainVisuals(root){
     return piece;
   });
   blocks.add(...bricks,...houseBricks);
+  const tower=new T.Group();
+  tower.name='Victoria’s teetering tower';
+  for(const [i,brick] of houseBricks.entries()){
+    const piece=brick.clone(),[x,y]=houseStack[i];
+    piece.position.set(x,y,.032*Math.sin(i*2.7));
+    piece.rotation.y=.22*Math.sin(i*2.1);
+    tower.add(piece);
+  }
+  tower.visible=false;
+  root.add(tower);
   const arc=2.28;
   const ring=new T.TorusGeometry(.18,.017,6,19,arc).rotateZ((Math.PI-arc)/2).rotateX(Math.PI/2);
   const soundWaves=[0xff784d,0xffb94d,0xffdf8b].map(color=>new T.Mesh(ring,
     new T.MeshBasicMaterial({color,transparent:true,depthWrite:false})));
   blocks.add(...soundWaves);
 
-  const ears=makeProp('balloon',0xf35882,1.73);
+  const ears=new T.Group();
+  ears.add(makeProp('balloon',0xf35882,1.73),makeProp('balloon',0xffce66,1.2),makeProp('balloon',0x8ed6c0,1.12));
   const pinwheel=new T.Group();
   const spinner=makeProp('pinwheel',0xf7b848,1.77);
   const breeze=new T.CatmullRomCurve3([
@@ -50,6 +64,10 @@ export function createChainVisuals(root){
   pinwheel.add(spinner,...streaks);
   const lecture=new T.Group();
   const lectureBook=makeProp('book',0x7760a2,1.48);
+  const paper=new T.PlaneGeometry(.12,.16);
+  const pages=Array.from({length:9},(_,i)=>new T.Mesh(paper,new T.MeshBasicMaterial({
+    color:i%3===0?0xe5d5fa:0xfff6de,side:T.DoubleSide
+  })));
   const dot=new T.SphereGeometry(1,12,8);
   const syllables=[0xa48acb,0xba9ad4,0xd9bee9].map(color=>{
     const phrase=new T.Group();
@@ -72,7 +90,7 @@ export function createChainVisuals(root){
     mark.rotation.z=-side*.54;
     startled.add(mark);
   }
-  lecture.add(lectureBook,...syllables,startled);
+  lecture.add(lectureBook,...syllables,...pages,startled);
   const plane=makeProp('plane',0xffdf88,1.88);
   const dino=new T.Group();
   const dinosaur=makeProp('dinosaur',0x83bd55,1.98);
@@ -80,7 +98,41 @@ export function createChainVisuals(root){
     new T.MeshBasicMaterial({color,transparent:true,depthWrite:false})));
   dino.add(dinosaur,...roars);
 
-  const bucket=makeProp('bucket',0xef775e,1.12);
+  const bucket=new T.Group(),helmet=makeProp('bucket',0xef775e,1.12);
+  const fish=new T.Group();
+  const fishOrange=new T.MeshStandardMaterial({color:0xff9a33,roughness:.54});
+  const fishFins=new T.MeshStandardMaterial({color:0xfc674d,roughness:.52});
+  const eyeWhite=new T.MeshBasicMaterial({color:0xfffbdf}),eyeDark=new T.MeshBasicMaterial({color:0x242b27});
+  function oval(parent,material,x,y,z,w,h,d){
+    const mesh=new T.Mesh(dot,material);
+    mesh.position.set(x,y,z);mesh.scale.set(w,h,d);parent.add(mesh);
+    return mesh;
+  }
+  oval(fish,fishOrange,0,0,0,.251,.144,.096);
+  const tail=new T.Group();tail.position.x=-.206;fish.add(tail);
+  for(const side of [-1,1])oval(tail,fishFins,-.098,side*.068,0,.126,.053,.033).rotation.z=-side*.55;
+  oval(fish,fishFins,-.02,.122,0,.104,.050,.026).rotation.z=.16;
+  oval(fish,fishFins,.224,-.050,0,.058,.032,.038);
+  for(const side of [-1,1]){
+    oval(fish,eyeWhite,.125,.057,side*.082,.057,.064,.024);
+    oval(fish,eyeDark,.146,.061,side*.105,.024,.035,.010);
+  }
+  bucket.add(helmet,fish);
+  const beanstalk=new T.Group();
+  const vinePath=new T.CatmullRomCurve3(Array.from({length:32},(_,i)=>{
+    const t=i/31;
+    return new T.Vector3(.05*Math.sin(t*21)*t,beanstalkHeight*t,.045*Math.sin(t*16)*t);
+  }));
+  const vineGreen=new T.MeshStandardMaterial({color:0x399638,roughness:.73});
+  beanstalk.add(new T.Mesh(new T.TubeGeometry(vinePath,44,.018,7,false),vineGreen));
+  const leafGreen=new T.MeshStandardMaterial({color:0x8cce4a,roughness:.68});
+  for(let i=1;i<=11;i++){
+    const point=vinePath.getPoint(i/12),side=i%2?1:-1;
+    oval(beanstalk,leafGreen,point.x+side*.096,point.y+.035,point.z,.114,.018,.067)
+      .rotation.set(.17*side,Math.sin(i)*1.25,side*.31);
+  }
+  const tip=vinePath.getPoint(1);
+  oval(beanstalk,leafGreen,tip.x,tip.y,tip.z,.068,.088,.055);
   const blockCatch=new T.Group();
   const blockCrown=makeProp('blocks',0xf25b46,1.35);
   const houseCrown=makeProp('house-blocks',0xe48760,1.24);
@@ -88,14 +140,14 @@ export function createChainVisuals(root){
   const balloonCatch=makeProp('balloon',0xf35882,1.55);
   const planeCatch=makeProp('plane',0xffdf88,1.66);
   const dinoCatch=makeProp('dinosaur',0x83bd55,1.76);
-  const visuals={water,ball,blocks,ears,pinwheel,lecture,plane,dino,bucket,blockCatch,balloonCatch,planeCatch,dinoCatch};
+  const visuals={water,ball,blocks,ears,pinwheel,lecture,plane,dino,bucket,beanstalk,blockCatch,balloonCatch,planeCatch,dinoCatch};
   for(const [kind,object] of Object.entries(visuals)){
     object.name='chain-'+kind;
     object.userData.effect=kind;
     group.add(object);
   }
 
-  let covering,flinching;
+  let covering,flinching,awardMotion,builder,builderAt=0;
   function show(kind){
     for(const object of group.children)object.visible=object.userData.effect===kind;
   }
@@ -106,6 +158,8 @@ export function createChainVisuals(root){
   }
   function clear(){
     show(null);
+    tower.visible=false;
+    awardMotion=null;
     if(covering){covering.chainCoverEars=0;covering=null;}
     flinch(null,0);
   }
@@ -127,7 +181,16 @@ export function createChainVisuals(root){
         const burst=moving?smoothstep(progress,.72,.98):travel;
         position(spray,reach*travel,Math.min(.29,height*.54)+.12*Math.sin(Math.PI*travel));
         spray.rotation.set(0,yaw,.48*burst);
-        spray.scale.set(1+burst*1.5,1+burst*.65,1-.72*burst).multiplyScalar(quiet?.88:1.12);
+        spray.scale.set(1+burst*1.95,1+burst*.92,1-.68*burst).multiplyScalar(quiet?.86:1.34);
+        for(const [i,drop] of jet.children.entries()){
+          const stream=i%3,lag=Math.floor(i/3)*.060+stream*.023;
+          const t=moving?travel-lag:1-lag;
+          drop.visible=t>=0&&(!quiet||i%2===0);
+          if(!drop.visible)continue;
+          const wave=(stream-1)*(.035+.095*t)+.041*Math.sin(i*2.2);
+          position(drop,reach*t,Math.min(.28,height*.52)+.16*Math.sin(Math.PI*t)+.035*Math.cos(i*3.1),wave);
+          drop.rotation.set(1.1,yaw,.45*Math.sin(i));
+        }
         wetRing.visible=Boolean(target&&burst>0);
         position(wetRing,reach,.018);
         wetRing.scale.setScalar((quiet?.96:1.35)+burst*.65);
@@ -137,7 +200,7 @@ export function createChainVisuals(root){
       case 'ball': {
         const roll=moving?smoothstep(progress,.12,1):travel;
         const drop=(1-smoothstep(travel,0,.28))*Math.max(.08,height*.36);
-        const bounce=moving?Math.abs(Math.sin(roll*Math.PI*3))*.13*(1-roll):0;
+        const bounce=moving?Math.abs(Math.sin(roll*Math.PI*4))*.34*(1-roll):0;
         position(ball,reach*roll,.152+drop+bounce);
         ball.rotation.set(0,yaw,0);
         ball.rotateX(roll*reach/.152);
@@ -176,6 +239,11 @@ export function createChainVisuals(root){
         const destination=target?.puzzleKind==='lecture'?Math.max(.17,target.height*.5):.53;
         position(ears,reach*travel,lerp(Math.min(.23,height*.5),destination,travel)+lift,drift);
         ears.rotation.set(-.38*Math.sin(Math.PI*travel),yaw,.24*Math.sin(travel*2*Math.PI));
+        for(const [i,balloon] of ears.children.entries()){
+          const bob=moving?Math.sin(progress*16+i):i-1;
+          balloon.position.set((i-1)*.20*travel,.065*i+.105*bob*travel,-.14*i*travel);
+          balloon.rotation.z=.24*bob;
+        }
         break;
       }
       case 'pinwheel': {
@@ -196,6 +264,14 @@ export function createChainVisuals(root){
         const ahem=moving?Math.sin(Math.PI*smoothstep(progress,0,.32)):0;
         position(lectureBook,Math.min(.19,reach*.16),Math.min(.17,height*.39)+ahem*.061);
         lectureBook.rotation.set(-.28-ahem*.41,yaw,.09-ahem*.12,'YXZ');
+        lectureBook.userData.detail.rotation.z=(moving?(progress*12)%1:.62)*Math.PI;
+        for(const [i,page] of pages.entries()){
+          const fly=moving?smoothstep(progress,.09+i*.053,.51+i*.053):.28+i*.062;
+          page.visible=fly>0;
+          position(page,reach*fly,Math.min(.38,height*.72)+.30*Math.sin(fly*Math.PI)+i*.015,
+            .23*Math.sin(i*2.24)*fly);
+          page.rotation.set(.44+fly*4.8,yaw+i*.41,fly*3.6+i*.9);
+        }
         for(const [i,phrase] of syllables.entries()){
           const beat=moving?smoothstep(progress,.08+i*.14,.70+i*.15):.36+i*.27;
           position(phrase,reach*beat,Math.min(.33,height*.68)+.024*i,(i-1)*.036);
@@ -224,7 +300,8 @@ export function createChainVisuals(root){
         const glide=moving?smoothstep(progress,.04,.98):travel;
         const climb=moving?Math.sin(Math.PI*glide)*.53:0;
         const bank=moving?Math.PI*2*smoothstep(progress,.16,.84):0;
-        position(plane,reach*glide,lerp(Math.min(.34,height*.53),.48,glide)+climb);
+        const loop=moving?Math.sin(glide*Math.PI*2)*.32:0;
+        position(plane,reach*glide,lerp(Math.min(.34,height*.53),.48,glide)+climb,loop);
         plane.rotation.set(-.35*Math.cos(Math.PI*glide),yaw,bank,'YXZ');
         break;
       }
@@ -244,14 +321,23 @@ export function createChainVisuals(root){
       }
     }
   }
-  function award({kind,child,head,source}){
+  function award({kind,child,head,source,pot,time}){
     clear();
     const yaw=child.turn*Math.PI/2;
-    if(kind==='water'){
+    if(kind==='beanstalk'){
+      show('beanstalk');
+      beanstalk.position.copy(pot);
+      beanstalk.scale.y=.001;
+      awardMotion={time};
+    }else if(kind==='water'){
       show('bucket');
-      bucket.position.copy(head);
-      bucket.position.y+=.13;
-      bucket.rotation.set(0,yaw,Math.PI);
+      helmet.position.copy(head);
+      helmet.position.y+=.13;
+      helmet.rotation.set(0,yaw,Math.PI);
+      const start=head.clone().add(new T.Vector3(0,.13,0));
+      const stop=new T.Vector3(child.x+Math.cos(yaw)*.43,child.base+.20,child.z+.40);
+      fish.position.copy(start);
+      awardMotion={time,start,stop,yaw};
     }else if(kind==='blocks'){
       show('blockCatch');
       houseCrown.visible=source?.activity?.prop==='house-blocks';
@@ -277,6 +363,34 @@ export function createChainVisuals(root){
     }
   }
 
+  function update(time,moving,current){
+    if(builder!==current){builder=current;builderAt=time;}
+    tower.visible=builder?.character==='victoria';
+    if(tower.visible){
+      const toy=builder.group.userData.motion.toy;
+      root.worldToLocal(toy.getWorldPosition(tower.position));
+      const age=(time-builderAt)/1000;
+      const rise=moving?smoothstep(age,0,.44):1;
+      tower.scale.set(1,Math.max(.10,rise),1);
+      tower.rotation.z=moving?Math.sin(age*9)*.145*rise:.075;
+      tower.rotation.x=moving?Math.sin(age*7)*.062*rise:0;
+    }
+    if(!awardMotion)return;
+    const age=Math.max(0,time-awardMotion.time)/1000;
+    if(beanstalk.visible){
+      const grow=moving?smoothstep(age,.06,1.12):1;
+      beanstalk.scale.y=Math.max(.001,grow);
+      beanstalk.rotation.z=moving?Math.sin(age*5.4)*.046*grow:.02;
+    }else if(bucket.visible){
+      const {start,stop,yaw}=awardMotion;
+      const land=moving?smoothstep(age,.14,.98):.32;
+      fish.position.lerpVectors(start,stop,land);
+      fish.position.y+=.71*Math.sin(land*Math.PI);
+      fish.rotation.set(0,yaw+.45+land*3.2,land*Math.PI*2.1+(moving?Math.sin(age*20)*.17:0));
+      tail.rotation.y=moving?Math.sin(age*43)*.75:0;
+    }
+  }
+
   clear();
-  return {group,clear,play,award};
+  return {group,clear,play,award,update};
 }

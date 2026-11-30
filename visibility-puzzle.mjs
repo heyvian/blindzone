@@ -16,12 +16,12 @@ export const puzzles=[
     {name:'Remy',kind:'stand',accepts:'water',type:4,pose:4,x:0,z:1.77,turn:0,solved:0,
       goal:'stand up in a bucket helmet'}
   ]},
-  {name:'Intermediate · Explorer',vehicle:'2019 Ford Explorer',seconds:50,guests:['solveig','alix'],actors:[
+  {name:'Intermediate · Explorer',vehicle:'2019 Ford Explorer',seconds:50,guests:['alix'],actors:[
     {name:'Sana',kind:'water',type:0,pose:2,x:-.29,z:.75,turn:2,solved:0},
     {name:'Kai',kind:'ball',type:0,pose:2,x:-.29,z:1.80,turn:1,solved:0},
     {name:'Victoria',character:'victoria',kind:'blocks',type:1,x:-.29,z:2.85,turn:2,solved:1},
-    {name:'Zuri',kind:'stand',accepts:'blocks',type:4,x:.46,z:2.85,turn:0,solved:0,
-      goal:'stand up balancing a block tower on their head'}
+    {name:'Solveig',character:'solveig',kind:'stand',accepts:'blocks',type:3,x:.46,z:2.85,turn:0,solved:0,
+      payoff:'beanstalk',goal:'grow a beanstalk into the driver’s view'}
   ],decoys:[
     {name:'June',kind:'ball',type:0,x:.40,z:.75,turn:2}
   ],detours:[
@@ -99,27 +99,33 @@ export function reactionFailure(source,target){
     ' needs '+reactionTriggers[expected]+' to react.';
 }
 
-// The first child in the toy's path receives it. Each child reacts once, so a
-// loop or a blocked shot has the same outcome whenever a lineup is repeated.
-export function traceReaction(actors){
+function projectedTarget(actors,from){
+  const source=actors[from],heading=source.aim??source.turn;
+  const [dx,dz]=directionAt(heading);
+  let to=-1,nearest=reactionReach(source.puzzleKind);
+  for(const [index,target] of actors.entries()){
+    if(index===from)continue;
+    const x=target.x-source.x,z=target.z-source.z;
+    const along=x*dx+z*dz,across=Math.abs(x*dz-z*dx);
+    const [lateral,forward]=directionAt((target.turn-heading+4)%4);
+    const halfWidth=Math.abs(forward)*target.radius+Math.abs(lateral)*target.depth;
+    if(along>0&&along<nearest&&across<halfWidth+.055){to=index;nearest=along;}
+  }
+  return to;
+}
+
+// Layout checks use the authored headings. Play uses the chosen recipient and
+// stops at the next kid who is ready to aim.
+export function traceReaction(actors,{direct=false}={}){
   const steps=[],used=new Set();
   let from=actors.findIndex(actor=>actor.puzzleKind==='water');
   while(from>=0){
     used.add(from);
     const source=actors[from];
-    const heading=source.aim??source.turn;
-    const [dx,dz]=directionAt(heading);
-    let to=-1,nearest=reactionReach(source.puzzleKind);
-    for(const [index,target] of actors.entries()){
-      if(index===from)continue;
-      const x=target.x-source.x,z=target.z-source.z;
-      const along=x*dx+z*dz,across=Math.abs(x*dz-z*dx);
-      const [lateral,forward]=directionAt((target.turn-heading+4)%4);
-      const halfWidth=Math.abs(forward)*target.radius+Math.abs(lateral)*target.depth;
-      if(along>0&&along<nearest&&across<halfWidth+.055){to=index;nearest=along;}
-    }
+    if(direct&&source.aimedAt==null)return {steps,outcome:'ready',next:from};
+    const to=direct?source.aimedAt:projectedTarget(actors,from);
     steps.push({from,to,kind:source.puzzleKind});
-    if(to<0)return {steps,outcome:'miss'};
+    if(!actors[to])return {steps,outcome:'miss'};
     if(used.has(to))return {steps,outcome:'loop'};
     const target=actors[to],recipient=target.puzzleKind;
     const expected=target.puzzleInput??reactionInputs[recipient];
