@@ -1,4 +1,6 @@
-import * as T from 'https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js';
+import * as T from 'three';
+import {ConvexGeometry} from 'three/addons/geometries/ConvexGeometry.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 import {vehicles,testSource,testChart} from './vehicles.mjs';
 
@@ -14,13 +16,18 @@ const fields = [
   ['eyeHeight','Driver eye height',2,10], ['setback','Driver setback',2,12], ['offset','Driver offset',-4,4]
 ];
 const types = [
-  ['Toddler',0xba68c8,.75,2.8,1.2,1.8], ['Preschooler',0xfd668b,.8,3.3,1.4,2],
-  ['First grader',0x819bff,.9,3.8,1.6,2.2], ['Second grader',0x61dcfa,.95,4.2,1.7,2.3]
+  {name:'Toddler · age 2',standing:2.85,sitting:1.77,width:.82},
+  {name:'Preschooler · age 4',standing:3.37,sitting:1.96,width:.88},
+  {name:'Kindergartener · age 5',standing:3.61,sitting:2.03,width:.93},
+  {name:'Grade schooler · age 6',standing:3.79,sitting:2.15,width:.98},
+  {name:'Grade schooler · age 8',standing:4.2,sitting:2.34,width:1.03},
+  {name:'Grade schooler · age 10',standing:4.58,sitting:2.52,width:1.1},
+  {name:'Middle schooler · age 12',standing:4.95,sitting:2.7,width:1.22}
 ];
-const cell = .25;
+const searchStep = .125;
 const probe = inch(29);
 const sizes = {};
-let parked = [], tiles = [], sequence = [], seated = false, tally = false, driver = false;
+let parked = [], nextPerson, deck = [], seated = false, tally = false, driver = false;
 let azimuth = .66, altitude = .42, mode = '3d', stream, marks = [], session, hitSource, hit;
 let groundY = 0, calibration = 0;
 
@@ -29,7 +36,12 @@ const root = new T.Group();
 const model = new T.Group();
 const board = new T.Group();
 const kids = new T.Group();
-root.add(model,board,kids);
+const carry=new T.Group();
+const floor=new T.Mesh(new T.PlaneGeometry(70,70),new T.MeshStandardMaterial({color:0x2d3942,roughness:1}));
+floor.rotation.x=-Math.PI/2;
+floor.position.y=-.016;
+scene.add(floor);
+root.add(model,board,kids,carry);
 scene.add(root,new T.HemisphereLight(0xeaf4ff,0x756452,2.3));
 const sun = new T.DirectionalLight(0xffffff,2);
 sun.position.set(5,10,4);
@@ -40,40 +52,50 @@ let renderer;
 try {
   renderer = new T.WebGLRenderer({alpha:true,antialias:true});
 } catch {
-  $('status').textContent = 'This browser could not start 3D. You can still play the original game.';
+  $('status').textContent = 'This browser could not start 3D. Try a browser with WebGL support.';
   throw new Error('WebGL unavailable');
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setPixelRatio(Math.min(devicePixelRatio,2.5));
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local');
 screen.prepend(renderer.domElement);
 screen.prepend($('video'));
 const ray = new T.Raycaster();
-const plane = new T.Plane(v(0,1,0),0);
+const carryPlane = new T.Plane(v(0,1,0),0);
 const material = (color, options={}) => new T.MeshStandardMaterial({color,side:T.DoubleSide,...options});
-const paint = material(0x54748e);
+const paint = new T.MeshPhysicalMaterial({color:0x54748e,side:T.DoubleSide,roughness:.37,metalness:.26,clearcoat:.74,clearcoatRoughness:.26});
 const glass = material(0x36596e,{transparent:true,opacity:.62,depthWrite:false});
 const headlamp=material(0xe9f7ff);
 const tailLamp=material(0xeb3839);
 const alloy=material(0x9aa6ac);
 const rubber = material(0x172027);
-const tileSurface = material(0xd5fd69,{transparent:true,opacity:.56,depthWrite:false});
-const tileGeometry = new T.BoxGeometry(cell-.018,.009,cell-.018);
-const headGeometry = new T.SphereGeometry(1,12,8);
+const wedgeSurface=new T.MeshBasicMaterial({color:0xe8f46d,transparent:true,opacity:.20,depthWrite:false,side:T.DoubleSide});
+const wedgeEdge=new T.LineBasicMaterial({color:0xebfb8a,transparent:true,opacity:.51,depthWrite:false});
+const sphere=new T.SphereGeometry(1,16,12);
+const skins=[0xf2bd98,0xd99b72,0xb97c57,0x976040,0x79462b,0x58331f].map(c=>material(c));
+const hairs=[0xa27442,0x5b3c23,0x372721,0x27201d,0x282222,0x1c1919].map(c=>material(c));
+const shirts=[0xff7965,0x6dbbde,0xe3ad4e,0x9f81d7,0x509b78,0xd871a2,0xd7e8dd].map(c=>material(c));
+const denim=material(0x395570),shoe=material(0xe4e3da),ink=material(0x28232a);
+const tetherGeometry=new T.CylinderGeometry(.003,.003,.065,6);
+const landing=new T.Mesh(new T.RingGeometry(.09,.108,30).rotateX(-Math.PI/2),
+  new T.MeshBasicMaterial({color:0xd5fd69,side:T.DoubleSide}));
+landing.visible=false;
+carry.visible=false;
+root.add(landing);
 const reticle = new T.Mesh(new T.RingGeometry(.08,.1,24).rotateX(-Math.PI/2),
   new T.MeshBasicMaterial({color:0xd5fd69,side:T.DoubleSide}));
 reticle.visible = false;
 scene.add(reticle);
 
 function box(group,w,h,d,x,y,z,mat) {
-  const mesh = new T.Mesh(new T.BoxGeometry(w,h,d),mat);
+  const mesh = new T.Mesh(new RoundedBoxGeometry(w,h,d,2,Math.min(w,h,d)*.22),mat);
   mesh.position.set(x,y,z);
   group.add(mesh);
   return mesh;
 }
 function clear(group) {
   group.traverse(mesh => {
-    if (mesh.geometry && mesh.geometry !== tileGeometry && mesh.geometry !== headGeometry) mesh.geometry.dispose();
+    if (mesh.geometry && mesh.geometry !== sphere) mesh.geometry.dispose();
   });
   group.clear();
 }
@@ -93,9 +115,11 @@ function fullyHidden(x,z,piece) {
   return [x-piece.radius,x+piece.radius].every(edge =>
     [z-piece.radius,z+piece.radius].every(depth => hidden(v(edge,piece.height,depth))));
 }
+function hasSpace(x,z,piece) {
+  return z >= piece.radius && parked.every(p => Math.hypot(x-p.x,z-p.z) >= piece.radius+p.radius);
+}
 function candidate(x,z,piece) {
-  return z >= piece.radius && fullyHidden(x,z,piece) &&
-    parked.every(p => Math.hypot(x-p.x,z-p.z) >= piece.radius+p.radius);
+  return z <= displayDepth && hasSpace(x,z,piece) && fullyHidden(x,z,piece);
 }
 
 for (const name of Object.keys(presets)) $('preset').add(new Option(name,name));
@@ -125,7 +149,7 @@ function choose(name) {
     29+(hoodFront-29)*(cone+eyeSetback)/cone,
     29+(hoodRear-29)*(cone+eyeSetback)/(cone+hoodLength)
   ) : Math.max(hoodFront,hoodRear)+13;
-  const values=[hoodWidth,hoodFront,hoodRear,hoodLength,eyeHeight,eyeSetback,-eyeOffset].map(value=>value/12);
+  const values=[hoodWidth,hoodFront,hoodRear,hoodLength,eyeHeight,eyeSetback,eyeOffset].map(value=>value/12);
   showVehicleData();
   fields.forEach(([key],i) => {
     $(key).value = values[i].toFixed(3);
@@ -228,15 +252,50 @@ function buildVehicle() {
     box(model,.15,.104,.19,sign*bodyWidth*.507,belt+.08,-cabinStart-.19,paint);
     const width=diameter*.34;
     for(const axle of [profile.frontAxle,profile.frontAxle+profile.wheelbase]) {
-      const x=sign*(bodyWidth/2-width/2);
       const y=diameter/2;
       const z=-inch(axle);
-      const tire=new T.Mesh(new T.CylinderGeometry(y,y,width,24).rotateZ(Math.PI/2),rubber);
-      const hub=new T.Mesh(new T.CylinderGeometry(y*.63,y*.63,width+.008,16).rotateZ(Math.PI/2),alloy);
+      const x=sign*(bodyWidth/2-width*.58);
+      const tireGeometry=new T.TorusGeometry(diameter*.361,diameter*.139,14,44);
+      tireGeometry.scale(1,1,width/(diameter*.278));
+      tireGeometry.rotateY(Math.PI/2);
+      const tire=new T.Mesh(tireGeometry,rubber);
       tire.position.set(x,y,z);
-      hub.position.copy(tire.position);
-      model.add(tire,hub);
+      model.add(tire);
+      const rim=new T.Mesh(new T.CylinderGeometry(y*.67,y*.67,width*.95,36).rotateZ(Math.PI/2),alloy);
+      rim.position.copy(tire.position);
+      model.add(rim);
+      const insert=new T.Mesh(new T.CylinderGeometry(y*.59,y*.59,.018,32).rotateZ(Math.PI/2),rubber);
+      const face=x+sign*width*.51;
+      insert.position.set(face,y,z);
+      model.add(insert);
+      const spokeCount=pickup?6:5;
+      for(let i=0;i<spokeCount;i++) {
+        const angle=i*2*Math.PI/spokeCount;
+        const spoke=box(model,.023,y*.46,y*.105,face+sign*.012,
+          y+Math.cos(angle)*y*.34,z+Math.sin(angle)*y*.34,alloy);
+        spoke.rotation.x=angle;
+      }
+      const hub=new T.Mesh(new T.CylinderGeometry(y*.17,y*.17,.038,20).rotateZ(Math.PI/2),alloy);
+      hub.position.set(face+sign*.022,y,z);
+      model.add(hub);
+      const archGeometry=new T.TorusGeometry(y*1.075,.016,6,32,Math.PI);
+      archGeometry.rotateY(Math.PI/2);
+      const arch=new T.Mesh(archGeometry,rubber);
+      arch.position.set(sign*(bodyWidth*.5+.005),y,z);
+      model.add(arch);
     }
+    const passengerLength=cabinEnd-cabinStart;
+    for(const fraction of [.33,.64]) {
+      const door=cabinStart+passengerLength*fraction;
+      const handle=box(model,.021,.025,Math.min(.16,passengerLength*.11),
+        sign*(bodyWidth*.496),belt-.12,-door,alloy);
+      handle.rotation.z=sign*-.16;
+      const pillarHeight=(bodyHeight-belt)*.91;
+      const pillar=box(model,.055,pillarHeight,.045,sign*bodyWidth*.412,belt+pillarHeight*.5,-door,rubber);
+      pillar.rotation.z=sign*.25;
+    }
+    box(model,.028,.075,Math.max(.1,cabinEnd-cabinStart-.25),sign*bodyWidth*.473,
+      sill+.09,-(cabinStart+cabinEnd)/2,rubber);
   }
 }
 
@@ -265,121 +324,298 @@ function showVehicleData() {
     : 'No cone distance is used to calibrate this preset. The sightline is estimated from the model geometry.';
 }
 
+const displayDepth = 9;
+function drawWedge() {
+  const origin=eye();
+  const near=[];
+  const projected=[];
+  for(const point of new Set(hoodFaces.flat())) {
+    if(point.y < .01) continue;
+    const forward=point.z-origin.z;
+    if(forward <= .001) continue;
+    near.push(point);
+    const toGround=point.y<origin.y ? origin.y/(origin.y-point.y) : Infinity;
+    const toLimit=(displayDepth-origin.z)/forward;
+    const end=origin.clone().lerp(point,Math.min(toGround,toLimit));
+    end.y=Math.max(0,Math.min(Math.max(sizes.hoodRear,sizes.hood),end.y));
+    projected.push(end);
+  }
+  const points=projected.filter(point=>point.z>=0);
+  // Intersect the shadow hull with the bumper plane. ConvexGeometry discards interior points.
+  for(const front of points.slice()) {
+    for(const back of [...near,...projected.filter(point=>point.z<0)]) {
+      if(back.z>=0) continue;
+      const edge=back.clone().lerp(front,-back.z/(front.z-back.z));
+      edge.z=0;
+      points.push(edge);
+    }
+  }
+  points.push(...near.filter(point=>point.z>=0));
+  if(points.length<4 || !points.some(point=>point.y>.02) || !points.some(point=>point.z>.02)) return;
+  const geometry=new ConvexGeometry(points);
+  const volume=new T.Mesh(geometry,wedgeSurface);
+  volume.renderOrder=3;
+  board.add(volume);
+  const outline=new T.LineSegments(new T.EdgesGeometry(geometry,14),wedgeEdge);
+  outline.renderOrder=4;
+  board.add(outline);
+}
+
 function rebuild(reset, realign = true) {
   clear(model);
   clear(board);
-  tiles = [];
   buildVehicle();
-  const depth = 9;
-  for (let z=cell/2; z<depth; z+=cell) {
-    for (let x=-3; x<=3; x+=cell) {
-      if (!hidden(v(x,ft(1.8),z))) continue;
-      const tile = new T.Mesh(tileGeometry,tileSurface);
-      tile.position.set(x,.006,z);
-      board.add(tile);
-      tiles.push({x,z});
-    }
-  }
-  const distance=blindDistance(probe);
-  $('distance').textContent=distance===Infinity
-    ? 'In this setup a 29 in target stays hidden beyond the 29.5 ft board.'
-    : 'Modeled blind zone for a 29 in target directly ahead · '+(distance/.3048).toFixed(1)+' ft';
+  drawWedge();
+  const formatDistance=distance=>distance===Infinity?'over 29.5 ft':(distance/.3048).toFixed(1)+' ft';
+  $('distance').textContent='Modeled reach straight ahead · ground '+formatDistance(blindDistance(0))+
+    ' · 29 in target '+formatDistance(blindDistance(probe));
   if(reset) resetGame();
   if (mode === 'camera' && marks.length === 2) alignCamera();
   if (mode === 'xr' && session && reset && realign) restartAlignment();
 }
 function current() {
-  const [name,color,w,h,sw,sh] = types[sequence[0]];
-  return {name,color,radius:ft(seated?sw:w)/2,height:ft(seated?sh:h),seated};
+  return child(nextPerson, seated);
 }
-function drawKid(piece,x,z) {
-  const group = new T.Group();
-  const {radius:r,height:h,color} = piece;
-  const mat = material(color);
-  box(group,r*1.4,h*.51,r*1.25,0,h*.39,0,mat);
-  const head = new T.Mesh(headGeometry,mat);
-  head.scale.set(r*.76,h*.17,r*.7);
-  head.position.y = h*.83;
-  group.add(head);
-  for (const sign of [-1,1]) {
-    box(group,r*.52,h*.28,r*.64,sign*r*.42,h*.14,piece.seated?r*.45:0,mat);
+function child(person, seated) {
+  const {name,standing,sitting,width}=types[person.type];
+  return {...person,name,seated,standing:ft(standing),height:ft(seated?sitting:standing),
+    radius:ft(width*1.14)/2,bodyWidth:ft(width)};
+}
+function refill() {
+  if(!deck.length) {
+    deck=types.map((_,i)=>i);
+    for(let i=deck.length-1;i>0;i--) {
+      const j=Math.floor(Math.random()*(i+1));
+      [deck[i],deck[j]]=[deck[j],deck[i]];
+    }
   }
-  group.position.set(x,0,z);
-  kids.add(group);
-  parked.push({...piece,x,z,mat});
+  const type=deck.pop();
+  const palette=Math.floor(Math.random()*skins.length);
+  return {type,palette,hairStyle:Math.floor(Math.random()*4),shirt:Math.floor(Math.random()*shirts.length),
+    shorts:Math.random()<.4};
 }
-function options(piece) { return tiles.filter(({x,z}) => candidate(x,z,piece)); }
+function roundedPart(group,mat,x,y,z,w,h,d) {
+  const mesh=new T.Mesh(sphere,mat);
+  mesh.position.set(x,y,z);
+  mesh.scale.set(w/2,h/2,d/2);
+  group.add(mesh);
+  return mesh;
+}
+function makeKid(piece,hanging=false) {
+  const group=new T.Group();
+  const body=new T.Group();
+  group.add(body);
+  const skin=skins[piece.palette];
+  const hair=hairs[piece.palette];
+  const shirt=shirts[piece.shirt];
+  const pants=piece.shorts?shirt:denim;
+  const h=piece.height;
+  const w=piece.bodyWidth;
+  const head=h*(piece.seated?.34:.24);
+  const headY=h-head*.5;
+  const hip=piece.seated ? h*.24 : h*.46;
+  const shoulder=headY-head*.56;
+  const torso=shoulder-hip;
+  roundedPart(body,shirt,0,hip+torso*.47,0,w*.69,torso*1.34,w*.48);
+  roundedPart(body,pants,0,hip,0,w*.6,h*.13,w*.47);
+  roundedPart(body,skin,0,headY-.44*head,0,head*.31,head*.30,head*.31);
+  roundedPart(body,skin,0,headY,0,head*.81,head*.93,head*.79);
+  roundedPart(body,hair,0,headY+head*.25,-head*.085,head*.85,head*.5,head*.79);
+  for(const side of [-1,1]) {
+    roundedPart(body,skin,side*head*.374,headY-.045*head,0,head*.18,head*.23,head*.16);
+    roundedPart(body,ink,side*head*.153,headY,head*.353,head*.06,head*.071,head*.037);
+    if(piece.hairStyle===1) {
+      roundedPart(body,hair,side*head*.36,headY+head*.06,-head*.13,head*.23,head*.54,head*.61);
+    }
+    if(piece.hairStyle===2) {
+      roundedPart(body,hair,side*head*.39,headY+head*.24,-head*.21,head*.36,head*.35,head*.34);
+    }
+  }
+  if(piece.hairStyle===3) roundedPart(body,hair,0,headY+.35*head,-head*.28,head*.52,head*.3,head*.5);
+  roundedPart(body,skin,0,headY-.089*head,head*.374,head*.122,head*.106,head*.133);
+  const arms=[],legs=[];
+  for(const side of [-1,1]) {
+    const arm=new T.Group();
+    arm.position.set(side*w*.30,shoulder,0);
+    arm.rotation.z=side*.10;
+    body.add(arm);
+    const armLength=piece.standing*.28;
+    roundedPart(arm,shirt,0,-armLength*.16,0,w*.23,armLength*.40,w*.23);
+    roundedPart(arm,skin,0,-armLength*.54,0,w*.17,armLength*.61,w*.17);
+    roundedPart(arm,skin,0,-armLength*.83,0,w*.18,armLength*.23,w*.18);
+    arms.push(arm);
+    const leg=new T.Group();
+    leg.position.set(side*w*.15,hip,0);
+    body.add(leg);
+    if(piece.seated) {
+      const reach=piece.radius;
+      roundedPart(leg,pants,0,-h*.08,reach*.21,w*.27,h*.21,reach*.78);
+      roundedPart(leg,piece.shorts?skin:pants,side*w*.09,-h*.15,reach*.49,w*.21,h*.16,reach*.61);
+      roundedPart(leg,shoe,side*w*.10,-hip+h*.06,reach*.72,w*.24,h*.12,reach*.45);
+    } else {
+      roundedPart(leg,pants,0,-hip*.30,0,w*.28,hip*.65,w*.31);
+      roundedPart(leg,piece.shorts?skin:pants,0,-hip*.67,0,w*.21,hip*.56,w*.22);
+      roundedPart(leg,shoe,0,-hip+h*.036,w*.082,w*.25,h*.072,w*.39);
+    }
+    legs.push(leg);
+  }
+  if(hanging) {
+    body.position.y=-h-.06;
+    const tether=new T.Mesh(tetherGeometry,ink);
+    tether.position.y=-.03;
+    group.add(tether);
+    group.userData.rig={body,arms,legs};
+  }
+  return group;
+}
+function drawKid(piece,x,z,previous) {
+  const group=makeKid(piece);
+  group.position.set(x,0,z);
+  if(previous) {
+    group.rotation.y=previous.group.rotation.y;
+    kids.remove(previous.group);
+  } else group.rotation.y=Math.random()*.65-.325;
+  kids.add(group);
+  return {...piece,x,z,group};
+}
+function animateCarry(time) {
+  if(!carry.visible) return;
+  const rig=carry.children[0]?.userData.rig;
+  if(!rig) return;
+  const seconds=time*.001;
+  carry.rotation.z=Math.sin(seconds*4.7)*.15;
+  carry.rotation.x=Math.cos(seconds*4.1)*.10;
+  rig.body.rotation.y=Math.sin(seconds*3.4)*.33;
+  rig.arms.forEach((arm,i)=>{
+    arm.rotation.z=(i===0?-1:1)*(.95+Math.sin(seconds*(i===0?8:9))*.63);
+    arm.rotation.x=Math.cos(seconds*8.4+i)*.49;
+  });
+  rig.legs.forEach((leg,i)=>{
+    leg.rotation.x=Math.sin(seconds*8+i*Math.PI)*.35;
+    leg.rotation.z=(i===0?-1:1)*.11;
+  });
+}
+function refreshCarry() {
+  carry.clear();
+  carry.add(makeKid(child(nextPerson,false),true));
+}
+function standingGround(x,y) {
+  pointerRay(x,y);
+  const top=current().standing+.26;
+  carryPlane.constant=-(root.position.y+top*root.scale.y);
+  const grip=ray.ray.intersectPlane(carryPlane,v());
+  if(!grip) return null;
+  root.worldToLocal(grip);
+  return Math.abs(grip.x)<7 && grip.z>=-.35 && grip.z<=displayDepth+1 ? grip : null;
+}
+function aim(grip) {
+  carry.visible=Boolean(grip && !tally && !driver && root.visible);
+  landing.visible=carry.visible;
+  if(!carry.visible) return;
+  carry.position.copy(grip);
+  landing.position.set(grip.x,.017,grip.z);
+  landing.material.color.set(candidate(grip.x,grip.z,current())?0xd5fd69:0xff967f);
+}
+function toggleKid(piece) {
+  if(tally) return;
+  const replacement=child(piece,!piece.seated);
+  parked[parked.indexOf(piece)]=drawKid(replacement,piece.x,piece.z,piece);
+  const isHidden=fullyHidden(piece.x,piece.z,replacement);
+  say(piece.name+(replacement.seated?' is sitting':' is standing')+
+    (isHidden?' and is hidden.':' and is visible from the driver’s seat.'));
+  refresh();
+}
+function pickedKid() {
+  const picked=ray.intersectObjects(kids.children,true)[0]?.object;
+  if(!picked) return null;
+  return parked.find(piece=>piece.group.getObjectById(picked.id));
+}
+
+function nearestSpace() {
+  const piece=current();
+  for(let z=piece.radius;z<displayDepth;z+=searchStep) {
+    for(let x=-3;x<=3;x+=searchStep) if(candidate(x,z,piece)) return {x,z};
+  }
+  return null;
+}
+function hiddenKids() {
+  return parked.filter(piece=>fullyHidden(piece.x,piece.z,piece));
+}
 function say(message) {
   $('status').textContent = message;
   $('xrStatus').textContent = message;
 }
 function refresh() {
-  const piece = current();
-  for(const id of ['score','xrScore']) $(id).value = parked.length;
-  for(const id of ['next','xrNext']) $(id).textContent = piece.name+' · '+(seated?'seated':'standing');
-  const unplaced = mode !== '3d' && marks.length < 2;
-  for (const button of document.querySelectorAll('[data-pack]')) button.disabled = unplaced || tally;
-  for (const button of document.querySelectorAll('[data-finish]')) button.disabled = !parked.length || tally;
-  for (const button of document.querySelectorAll('[data-stance]')) button.disabled = tally;
-  for (const id of ['tally','xrTally']) $(id).hidden = !tally;
-  board.visible = !driver;
+  const piece=current();
+  const count=hiddenKids().length;
+  for(const id of ['score','xrScore']) $(id).value=count;
+  for(const id of ['next','xrNext']) $(id).textContent=piece.name+' · '+(seated?'sitting':'standing');
+  const unplaced=mode!=='3d' && marks.length<2;
+  for(const button of document.querySelectorAll('[data-pack]')) button.disabled=unplaced || tally || driver;
+  for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally;
+  for(const button of document.querySelectorAll('[data-stance],[data-skip]')) button.disabled=tally;
+  for(const id of ['tally','xrTally']) $(id).hidden=!tally;
+  board.visible=!driver;
+  if(driver || tally || unplaced) aim(null);
 }
 function resetGame() {
-  parked.forEach(piece => piece.mat.dispose());
-  parked = [];
-  clear(kids);
-  sequence = [0,...Array.from({length:3},()=>Math.floor(Math.random()*types.length))];
-  seated = false;
-  tally = false;
+  parked=[];
+  kids.clear();
+  deck=[];
+  nextPerson={...refill(),type:0};
+  deck=deck.filter(type=>type!==0);
+  seated=false;
+  tally=false;
+  refreshCarry();
+  aim(null);
   refresh();
-  if(mode==='3d') say('Tap the yellow zone to hide the next kid. Drag to look around.');
-  else if(marks.length===2) say('Aim at the yellow zone to hide the next kid.');
+  if(mode==='3d') say('Move to carry. Click or lift to place. Click a placed child to change posture.');
+  else if(marks.length===2) say('Place the next child inside the wedge.');
+}
+function advance() {
+  nextPerson=refill();
+  refreshCarry();
+  refresh();
 }
 function place(x,z) {
-  if (tally || (mode !== '3d' && marks.length < 2)) return;
-  const piece = current();
-  const target = options(piece).reduce((best,p) =>
-    !best || Math.hypot(p.x-x,p.z-z)<Math.hypot(best.x-x,best.z-z)?p:best,null);
-  if (!target) {
-    seated = !seated;
-    const otherFits = options(current()).length;
-    seated = !seated;
-    say(otherFits ? 'No room in this stance. Try switching stance.' : 'The next kid won’t fit. Show your tally or reset.');
+  if(tally || driver || (mode!=='3d' && marks.length<2)) return;
+  const piece=current();
+  if(!candidate(x,z,piece)) {
+    say(hasSpace(x,z,piece) && z<=displayDepth
+      ? 'The driver can see this child here. Try closer to the hood or choose sitting.'
+      : 'Choose a clear spot in front of the hood.');
     return;
   }
-  if (Math.hypot(target.x-x,target.z-z) > cell*.74) {
-    say('That spot is occupied or visible to the driver. Try an open spot.');
-    return;
-  }
-  drawKid(piece,target.x,target.z);
-  sequence.shift();
-  sequence.push(Math.floor(Math.random()*types.length));
-  refresh();
-  say('Hidden! Keep packing the blind zone.');
+  const placed=drawKid(piece,x,z);
+  placed.group.position.y=.19;
+  placed.dropAt=null;
+  parked.push(placed);
+  advance();
+  say('Hidden. Click a placed child to sit or stand.');
 }
 function finish() {
   if(!parked.length || tally) return;
-  tally = true;
-  const counts = new Map();
-  for (const {name,seated} of parked) {
-    const label = name.toLowerCase()+(seated?' seated':' standing');
-    counts.set(label,(counts.get(label)||0)+1);
-  }
-  for(const id of ['tally','xrTally']) $(id).textContent = 'You hid '+parked.length+
-    (parked.length===1?' kid. ':' kids. ')+[...counts].map(([name,n])=>n+' '+name+(n===1?'':'s')).join(' · ');
-  say('All of them were right in front of the hood.');
+  tally=true;
+  const count=hiddenKids().length;
+  const visible=parked.length-count;
+  for(const id of ['tally','xrTally']) $(id).textContent=count+' hidden · '+visible+' visible · '+parked.length+' placed';
+  say('All '+parked.length+' were right in front of the hood.');
   refresh();
 }
-for (const button of document.querySelectorAll('[data-stance]')) button.onclick = () => {
-  seated = !seated;
+for(const button of document.querySelectorAll('[data-stance]')) button.onclick=()=>{
+  seated=!seated;
   refresh();
 };
-for(const button of document.querySelectorAll('[data-finish]')) button.onclick = finish;
-for(const button of document.querySelectorAll('[data-reset]')) button.onclick = resetGame;
-document.querySelector('[data-pack]').onclick = () => {
-  const p = options(current())[0];
-  if (p) place(p.x,p.z);
-  else place(0,0);
+for(const button of document.querySelectorAll('[data-skip]')) button.onclick=()=>{
+  advance();
+  say('Next child ready.');
+};
+for(const button of document.querySelectorAll('[data-finish]')) button.onclick=finish;
+for(const button of document.querySelectorAll('[data-reset]')) button.onclick=resetGame;
+document.querySelector('[data-pack]').onclick=()=>{
+  const target=nearestSpace();
+  if(target) place(target.x,target.z);
+  else say('This child has no open space in that posture. Try sitting or choose the next child.');
 };
 
 function setView() {
@@ -406,37 +642,51 @@ function pointerRay(x,y) {
   ray.setFromCamera(new T.Vector2((x-bounds.left)/bounds.width*2-1,1-(y-bounds.top)/bounds.height*2),camera);
   return ray.ray;
 }
-function pick(x,y) {
-  const point = pointerRay(x,y).intersectPlane(plane,v());
-  if(point) {
-    root.worldToLocal(point);
-    place(point.x,point.z);
-  }
-}
 let drag;
-renderer.domElement.onpointerdown = e => {
-  drag = {x:e.clientX,y:e.clientY,azimuth,altitude};
-  renderer.domElement.setPointerCapture(e.pointerId);
+const canvas=renderer.domElement;
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{
+  if(!e.isPrimary) return;
+  pointerRay(e.clientX,e.clientY);
+  const piece=marks.length===2 || mode==='3d' ? pickedKid() : null;
+  const grip=standingGround(e.clientX,e.clientY);
+  drag={x:e.clientX,y:e.clientY,id:e.pointerId,azimuth,altitude,piece,
+    orbit:mode==='3d' && !driver && (e.button===2 || e.shiftKey ||
+      (!piece && (!grip || !hidden(v(grip.x,.02,grip.z)))))};
+  canvas.setPointerCapture(e.pointerId);
+  if(!drag.orbit && !piece) aim(grip);
 };
-renderer.domElement.onpointermove = e => {
-  if(!drag || mode!=='3d' || driver) return;
-  azimuth = drag.azimuth-(e.clientX-drag.x)*.009;
-  altitude = T.MathUtils.clamp(drag.altitude+(e.clientY-drag.y)*.008,.14,1.48);
-  setView();
+canvas.onpointermove=e=>{
+  if(!e.isPrimary) return;
+  if(drag?.orbit) {
+    aim(null);
+    azimuth=drag.azimuth-(e.clientX-drag.x)*.009;
+    altitude=T.MathUtils.clamp(drag.altitude+(e.clientY-drag.y)*.008,.14,1.48);
+    setView();
+  } else aim(standingGround(e.clientX,e.clientY));
 };
-renderer.domElement.onpointerup = e => {
-  if(!drag) return;
-  if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<7) {
-    if(mode==='camera' && marks.length<2) markCamera(e.clientX,e.clientY);
-    else if (!driver) pick(e.clientX,e.clientY);
+canvas.onpointerup=e=>{
+  if(!drag || e.pointerId!==drag.id) return;
+  const gesture=drag;
+  drag=null;
+  const tap=Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<8;
+  if(mode==='camera' && marks.length<2) {
+    if(tap) markCamera(e.clientX,e.clientY);
+  } else if(tap && gesture.piece && !gesture.orbit) {
+    toggleKid(gesture.piece);
+  } else if(!gesture.orbit && !driver && !gesture.piece) {
+    const grip=standingGround(e.clientX,e.clientY);
+    if(grip) place(grip.x,grip.z);
   }
-  drag = null;
+  aim(e.pointerType==='mouse'?standingGround(e.clientX,e.clientY):null);
 };
-renderer.domElement.onpointercancel = () => { drag = null; };
+canvas.onpointercancel=()=>{drag=null;aim(null);};
+canvas.onpointerleave=()=>{if(!drag) aim(null);};
 
 function restartAlignment() {
   marks = [];
   root.visible = false;
+  aim(null);
   if(mode==='xr') {
     $('xrTap').textContent = 'Mark left corner';
     say('Face the front of the vehicle. Aim at the pavement below the left hood corner.');
@@ -450,7 +700,8 @@ function restartAlignment() {
 }
 function setMode(next) {
   mode = next;
-  plane.constant = 0;
+  model.visible = floor.visible = mode==='3d';
+  aim(null);
   root.position.set(0,0,0);
   root.rotation.set(0,0,0);
   root.scale.setScalar(1);
@@ -462,13 +713,13 @@ function setMode(next) {
   $('cross').hidden = true;
   $('scan').hidden = $('align').hidden = mode!=='camera';
   $('camera').textContent = mode==='camera'?'Stop camera':'Use camera';
-  $('mode').textContent = { '3d':'3D demo · playable without a camera',camera:'Camera overlay · keep the phone still after aligning',xr:'Ground-tracked AR' }[mode];
+  $('mode').textContent = { '3d':'3D demo · playable without a camera',camera:'Camera overlay · keep the phone still after aligning',xr:'Ground-tracked AR · dimensions in real-world units' }[mode];
   scene.background = mode==='3d'?new T.Color(0x222d36):null;
   if(mode==='3d') {
     marks = [];
     setView();
     refresh();
-    say('Tap the yellow zone to hide the next kid. Drag to look around.');
+    say('Move to carry. Click or lift to place. Drag outside the wedge to orbit.');
   } else restartAlignment();
 }
 function stopCamera() {
@@ -521,7 +772,7 @@ function markCamera(x,y) {
   } else {
     alignCamera();
     $('placement').hidden = $('cross').hidden = true;
-    say('Tap the yellow zone to hide the next kid. Realign if you move the phone.');
+    say('Overlay aligned. Keep the phone still, then release a child inside the wedge.');
     refresh();
   }
 }
@@ -536,7 +787,6 @@ function alignCamera() {
   root.position.copy(a).lerp(b,.5);
   root.scale.setScalar(scale);
   root.visible = true;
-  plane.constant = -root.position.y;
 }
 let detectorPromise;
 function addScript(src) {
@@ -659,8 +909,8 @@ $('xrTap').onclick = () => {
     const headset = renderer.xr.getCamera().getWorldPosition(v());
     if(root.worldToLocal(headset).z<0) root.rotation.y += Math.PI;
     root.visible = true;
-    $('xrTap').textContent = 'Hide next kid';
-    say('Aim at the yellow zone and tap Hide next kid.');
+    $('xrTap').textContent = 'Place or toggle';
+    say('Aim at the wedge to place, or at a child to change posture.');
     refresh();
     return;
   }
@@ -668,8 +918,14 @@ $('xrTap').onclick = () => {
     say('Aim at the pavement in the yellow zone.');
     return;
   }
-  const point=root.worldToLocal(hit.clone());
-  place(point.x,point.z);
+  const headset=renderer.xr.getCamera().getWorldPosition(v());
+  ray.set(headset,hit.clone().sub(headset).normalize());
+  const piece=pickedKid();
+  if(piece) toggleKid(piece);
+  else {
+    const point=root.worldToLocal(hit.clone());
+    place(point.x,point.z);
+  }
 };
 function resize() {
   if(renderer.xr.isPresenting) return;
@@ -690,6 +946,18 @@ renderer.setAnimationLoop((time,frame) => {
     hit = pose ? v(pose.transform.position.x,pose.transform.position.y,pose.transform.position.z) : null;
     reticle.visible = !!hit;
     if(hit) reticle.position.copy(hit);
+    if(marks.length===2) {
+      const point=hit && Math.abs(hit.y-groundY)<.18 ? root.worldToLocal(hit.clone()) : null;
+      if(point) point.y=current().standing+.26;
+      aim(point && point.z>=-.35 && point.z<=displayDepth+1 ? point : null);
+    }
+  }
+  animateCarry(time);
+  for(const piece of parked) {
+    if(piece.group.position.y<=0) continue;
+    piece.dropAt ??= time;
+    const progress=Math.min(1,(time-piece.dropAt)/205);
+    piece.group.position.y=.19*(1-progress*progress);
   }
   renderer.render(scene,camera);
 });
