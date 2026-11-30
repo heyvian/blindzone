@@ -104,9 +104,8 @@ const bumperTrim=material(0x283138);
 
 const tanSeat=material(0x9f7350),clothSeat=material(0x484b50),dashMaterial=material(0x22262c);
 const displayMaterial=material(0x48788d,{emissive:0x183348,emissiveIntensity:.53});
-const driverClothes=material(0x253b59);
-const workStripe=material(0xe4c550),reflectiveTape=material(0xbfc8c5,{metalness:.25,roughness:.43});
-const capFabric=material(0x374c58),capPatch=material(0xd7b574);
+const officeVest=material(0x223a4c),officeShirt=material(0xbdd9eb),shirtCollar=material(0xe4eff5);
+const officeSlacks=material(0x484b50),officeLogo=material(0x74b0a7);
 const interiorGlass=new T.MeshPhysicalMaterial({color:0xb8d3d8,roughness:.15,
   transparent:true,opacity:.08,depthWrite:false,side:T.DoubleSide});
 const rubber = material(0x172027);
@@ -630,46 +629,66 @@ function buildCabin() {
   driverAvatar.add(driverHead);
   driverHead.add(calmFace,shockedFace);
   const r=.117,headAt=v(origin.x,origin.y+r*.115,origin.z-r*.66);
-  bodyPart(driverAvatar,{kind:'jersey',point:v(origin.x,origin.y-.365,origin.z-.083),
-    half:v(.211,.258,.133),material:driverClothes},2);
+  dressOfficeDriver(origin);
   roundedPart(driverAvatar,skins[1],origin.x,origin.y-.151,headAt.z,.10,.162,.101);
   driverHead.position.copy(headAt);
   driverEyes=[[calmFace,'neutral'],[shockedFace,'shocked']].map(([group,expression])=>
     faceFeatures(group,{r,style:0,hair:hairs[2],skin:skins[1],eyeColor:1,expression,adult:true}));
-  roundedPart(driverHead,capFabric,0,r*.75,-r*.075,r*1.94,r*.80,r*1.89);
-  roundedPart(driverHead,capFabric,0,r*.63,r*.90,r*1.62,r*.077,r*1.19).rotation.x=.13;
-  box(driverHead,r*.46,r*.21,r*.048,0,r*.84,r*.823,capPatch).rotation.x=-.13;
-  for(const x of [-1,1]){
-    const stripeX=origin.x+x*.121;
-    box(driverAvatar,.045,.228,.013,stripeX,origin.y-.322,origin.z+.036,workStripe).rotation.z=x*.20;
-    box(driverAvatar,.012,.220,.013,stripeX,origin.y-.322,origin.z+.044,reflectiveTape).rotation.z=x*.20;
-  }
   for(const sign of [-1,1]) {
     const shoulder=v(origin.x+sign*.173,origin.y-.245,origin.z-.071);
     const elbow=v(origin.x+sign*.195,origin.y-.431,origin.z+.104);
     const hand=v(origin.x+sign*.144,wheelY+.044,wheelZ-.016);
-    driverLimb(shoulder,elbow,driverClothes,.067);
-    driverLimb(elbow,elbow.clone().lerp(hand,.84),driverClothes,.054);
-    driverLimb(elbow.clone().lerp(hand,.78),hand,skins[1],.046);
-    driverLimb(shoulder.clone().lerp(elbow,.39),shoulder.clone().lerp(elbow,.56),workStripe,.069);
-    driverLimb(shoulder.clone().lerp(elbow,.45),shoulder.clone().lerp(elbow,.50),reflectiveTape,.070);
+    driverLimb(shoulder,elbow,officeShirt,.068,'sleeve');
+    driverLimb(elbow,elbow.clone().lerp(hand,.88),officeShirt,.056);
+    driverLimb(elbow.clone().lerp(hand,.87),hand,skins[1],.044);
+    const cuff=box(driverAvatar,.087,.080,.030,0,0,0,shirtCollar);
+    cuff.position.copy(elbow.clone().lerp(hand,.83));
+    cuff.quaternion.setFromUnitVectors(v(0,0,1),hand.clone().sub(elbow).normalize());
     roundedPart(driverAvatar,skins[1],hand.x,hand.y,hand.z,.079,.069,.058);
     const hip=v(origin.x+sign*.105,seatBase+.067,seatsZ+.054);
     const knee=v(origin.x+sign*.116,seatBase+.018,origin.z+.29);
-    driverLimb(hip,knee,denim,.074);
-    driverLimb(knee,v(knee.x,knee.y-.30,origin.z+.41),denim,.057);
+    driverLimb(hip,knee,officeSlacks,.074,'thigh');
+    driverLimb(knee,v(knee.x,knee.y-.30,origin.z+.41),officeSlacks,.057,'calf');
   }
 
   shockedFace.visible=false;
-  const belt=box(driverAvatar,.036,.40,.012,origin.x-.012,origin.y-.348,origin.z+.050,rubber);
+  const belt=box(driverAvatar,.036,.40,.012,origin.x-.012,origin.y-.348,origin.z+.061,rubber);
   belt.rotation.z=.56;
 }
-function driverLimb(a,b,mat,radius) {
+// The joke casts the driver as an energy-office commuter late for a meeting.
+// A company vest over an open collar reads through the glass at street-view scale.
+function dressOfficeDriver(origin) {
+  const torso=new T.Group();
+  torso.position.copy(origin);
+  driverAvatar.add(torso);
+  bodyPart(torso,{kind:'jersey',point:v(0,-.365,-.083),
+    half:v(.211,.258,.133),material:officeVest},1);
+
+  // Lay the shirt opening and collar points over the rounded chest.
+  const shirt=new T.BufferGeometry();
+  shirt.setAttribute('position',new T.Float32BufferAttribute([
+    -.051,-.133,-.020, .051,-.133,-.020, .056,-.222,.038,
+    -.051,-.133,-.020, .056,-.222,.038,-.056,-.222,.038,
+    -.056,-.222,.038, .056,-.222,.038, 0,-.324,.058,
+    -.048,-.128,-.018,-.083,-.170,.020,-.028,-.211,.045,
+     .048,-.128,-.018, .028,-.211,.045, .083,-.170,.020
+  ],3));
+  shirt.computeVertexNormals();
+  shirt.addGroup(0,9,0);
+  shirt.addGroup(9,6,1);
+  torso.add(new T.Mesh(shirt,[officeShirt,shirtCollar]));
+  box(torso,.007,.051,.006,0,-.251,.047,shirtCollar).rotation.x=-.19;
+  box(torso,.008,.018,.007,0,-.333,.055,alloy);
+
+  // Small embroidered mark for an unnamed employer.
+  box(torso,.017,.017,.004,.104,-.228,.038,officeLogo).rotation.z=Math.PI/4;
+  for(const y of [-.222,-.232])box(torso,.027,.0035,.004,.130,y,.035,shirtCollar);
+}
+function driverLimb(a,b,mat,radius,kind='forearm') {
   const length=b.clone().sub(a).length();
   const mid=a.clone().lerp(b,.5);
-  const kind=mat===driverClothes?'sleeve':mat===denim?'thigh':'forearm';
   bodyPart(driverAvatar,{kind,material:mat,point:mid,half:v(radius,length*.5+.018,radius),
-    direction:b.clone().sub(a).normalize(),denim:mat===denim});
+    direction:b.clone().sub(a).normalize()});
 }
 
 function rebuild(reset, realign = true) {
@@ -1102,7 +1121,7 @@ function showQueue() {
     item.append(portrait,name,age);
     return item;
   }));
-  $('xrQueue').textContent='Up next · '+queue.map(child=>child.nickname+' ('+types[child.type].age+')').join(', ');
+  $('xrQueue').textContent='Next up · '+queue.map(child=>child.nickname+' ('+types[child.type].age+')').join(', ');
 }
 function roundedPart(group,mat,x,y,z,w,h,d) {
   const mesh=new T.Mesh(sphere,mat);
@@ -1734,8 +1753,16 @@ function restartRound(repeat){
 function refreshRoundPanel(){
   $('roundIntro').hidden=mode!=='3d'||roundStarted||driver;
   $('roundReview').hidden=mode!=='3d'||!reviewVisible;
-  if(reviewVisible)$('roundTotal').textContent=$('tally').textContent;
+  if(reviewVisible){
+    const count=parked.length-visiblePlaced.length;
+    $('roundReviewTitle').textContent=visiblePlaced.length?'The driver spotted a kid.':hiddenKidsTitle(count);
+    $('roundOutcome').textContent=visiblePlaced.length?'The meeting can wait.':count
+      ?'Congratulations. The driver was spared the inconvenience of seeing '+(count===1?'one child.':count+' children.')
+      :'There was nowhere for the next child to hide.';
+    $('roundTotal').textContent=$('tally').textContent;
+  }
 }
+function hiddenKidsTitle(count){return 'You hid '+count+(count===1?' kid!':' kids!');}
 function advance() {
   suggestedTarget=null;
   groupCache.clear();
@@ -1751,7 +1778,7 @@ function place(x,z) {
   const piece=current();
   const target=targetAt(x,z,piece);
   if(!candidate(target,piece)) {
-    say(free(target,piece)?'This pose is visible here. Try a lower pose or move closer.':'Choose an open spot or aim beside a playmate to try a combo.');
+    say(free(target,piece)?'Stop! The driver can see them here. Try a lower pose or move closer.':'Choose an open spot or aim beside a playmate to try a combo.');
     return;
   }
   commitPlacement(target,piece);
@@ -2042,10 +2069,9 @@ function finish(exhausted=false) {
   const count=hiddenKids().length;
   roundRecord=saveRoundScore(count);
   startEstimate(count);
-  say(!parked.length?'The driver can account for every child in this round.':
-    count===0?'Everyone made it into the driver’s field of view. Very inconvenient, apparently.':
-    count===1?'One child right in front of the hood. Surely that would be hard to miss.':
-      count+' children right in front of the hood. Surely a crowd that size would be hard to miss.');
+  say(!parked.length?'There was nowhere for the next child to hide.':
+    count<parked.length?'The driver spotted a kid. The meeting can wait.':
+      hiddenKidsTitle(count)+' Apparently the driveway looks clear.');
   refresh();
   if(mode==='3d')startEnding();
 }
@@ -2200,8 +2226,9 @@ function startEnding(){
   setView();
   refresh();
   const hidden=hiddenKids().length;
-  endingCaption(noMoves?'No move for the next child':'Round complete',
-    hidden+' '+(hidden===1?'child hidden.':'children hidden.')+' Time to see what the driver does.');
+  if(noMoves&&paths.length)endingCaption('Drive away while you still can',
+    'Stop! The next child might be visible. The driver has places to be.');
+  else endingCaption(hiddenKidsTitle(hidden),'Time to see what the driver does.');
 }
 // Exchange the cast for vinyl doubles, preserving each outfit and pose. Only
 // the doubles get the rubbery impact animation, which leaves the ground clean.
@@ -2344,7 +2371,7 @@ function tickEnding(time){
     ending.phase='result';
     ending.settledAt=time;
     const count=ending.paths.length;
-    endingCaption(count===1?'One child was in the blind zone.':count+' children were in the blind zone.',
+    endingCaption(hiddenKidsTitle(count),
       '“Great. Now I’m going to be another twenty minutes late.”',true);
     refresh();
     board.visible=false;
