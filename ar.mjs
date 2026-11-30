@@ -2,6 +2,7 @@ import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {makeNeighborhood} from './neighborhood.mjs';
+import {traceSilhouette} from './silhouette.mjs';
 
 import {vehicles,testSource,testChart} from './vehicles.mjs';
 import {exterior,lampShapes,rearShapes} from './exterior.mjs';
@@ -720,42 +721,25 @@ function contours(groups) {
   contourKey=key;
   root.updateMatrixWorld(true);
   const inverse=new T.Matrix4().copy(root.matrixWorld).invert();
-  const transform=new T.Matrix4();
-  const points=[];
-  const axis=forwardSlope;
-  const floorLine=forwardCeiling(0);
-  const half=sizes.width/2;
-  const forwardEnd=axis<0?Math.min(displayDepth,-floorLine/axis):displayDepth;
-  const planes=[
-    p=>p.y-floorLine-axis*p.z,p=>p.x-half,p=>-p.x-half,p=>-p.z,p=>p.z-forwardEnd
-  ];
-  const world=[v(),v(),v()];
-  for(const group of groups) group.traverse(mesh=>{
-    const attr=mesh.geometry?.attributes?.position;
-    if(!attr) return;
-    transform.multiplyMatrices(inverse,mesh.matrixWorld);
-    const indexes=mesh.geometry.index;
-    const count=indexes?.count??attr.count;
-    for(let i=0;i<count;i+=3) {
-      for(let j=0;j<3;j++) {
-        world[j].fromBufferAttribute(attr,indexes?indexes.getX(i+j):i+j).applyMatrix4(transform);
-      }
-      for(const plane of planes) {
-        const d=world.map(plane);
-        if(d.every(x=>x>=0) || d.every(x=>x<=0)) continue;
-        const crossed=[];
-        for(let j=0;j<3;j++) {
-          const k=(j+1)%3;
-          if((d[j]<0)===(d[k]<0)) continue;
-          crossed.push(world[j].clone().lerp(world[k],d[j]/(d[j]-d[k])));
-        }
-        if(crossed.length!==2) continue;
-        const mid=crossed[0].clone().lerp(crossed[1],.5);
-        if(planes.some(boundary=>boundary(mid)>.008)) continue;
-        for(const p of crossed) points.push(p.x,p.y+.002,p.z);
-      }
+  const matrices=[];
+  for(const group of groups) {
+    const avatar=group===carry?carry.children[0]:group;
+    if(!avatar) continue;
+    const transform=new T.Matrix4().multiplyMatrices(inverse,avatar.matrixWorld);
+    for(const part of avatar.userData.silhouette??[]) {
+      matrices.push(new T.Matrix4().multiplyMatrices(transform,part));
     }
-  });
+  }
+  const slope=forwardSlope;
+  const frontHeight=forwardCeiling(0);
+  const half=sizes.width/2;
+  const end=slope<0?Math.min(displayDepth,-frontHeight/slope):displayDepth;
+  const planes=[
+    {normal:v(0,1,-slope),constant:-frontHeight},
+    {normal:v(1),constant:-half},{normal:v(-1),constant:-half},
+    {normal:v(0,0,-1),constant:0},{normal:v(0,0,1),constant:-end}
+  ];
+  const points=traceSilhouette(matrices,planes).flatMap(p=>[p.x,p.y+.002,p.z]);
   cutLine.visible=points.length>0;
   if(cutLine.visible) {
     cutLine.geometry.dispose();
@@ -906,10 +890,23 @@ const jointAngles=[
   {back:90,thigh:270,shin:268,upper:125,fore:66},
   {back:39,thigh:153,shin:271,upper:146,fore:109}
 ];
+function reachArm(shoulder,target,pole,upper,lower) {
+  const delta=target.clone().sub(shoulder);
+  const distance=Math.min(upper+lower-.001,Math.max(Math.abs(upper-lower)+.001,delta.length()));
+  const axis=delta.normalize();
+  const reach=shoulder.clone().addScaledVector(axis,distance);
+  const along=(upper*upper-lower*lower+distance*distance)/(2*distance);
+  const side=pole.clone().addScaledVector(axis,-pole.dot(axis)).normalize();
+  const elbow=shoulder.clone().addScaledVector(axis,along)
+    .addScaledVector(side,Math.sqrt(Math.max(0,upper*upper-along*along)));
+  return [elbow,reach];
+}
 function child(person,pose) {
   const {age,cm,width}=types[person.type];
   const tall=cm/100, w=ft(width)*(person.build??1);
-  const config=jointAngles[pose];
+  const reaching=pose===1;
+  const stance=age<=2?[57,99,218]:age<=6?[70,112,210]:[82,123,202];
+  const config=reaching?{back:stance[0]+(person.line??0)-1,thigh:stance[1],shin:stance[2]}:jointAngles[pose];
   const components=[];
   const extend=(a,length,angle,yaw=0)=>{
     const rad=angle*Math.PI/180;
@@ -930,34 +927,50 @@ function child(person,pose) {
   const shoulder=extend(hip,tall*.276,config.back);
   const headRadius=tall*(person.type<2?.113:.093);
   const neck=extend(shoulder,tall*.047,config.back);
-  const head=extend(neck,headRadius*.75,pose===1?43:pose===3?61:0);
+  const head=extend(neck,headRadius*.75,reaching?95:pose===3?61:0);
+  const headPitch=reaching?(age<=2?.39:age<=6?.57:.69):0;
+  const headPoint=(x,y,z)=>v(head.x+x,head.y+Math.cos(headPitch)*y-Math.sin(headPitch)*z,
+    head.z+Math.sin(headPitch)*y+Math.cos(headPitch)*z);
   const feet=[];
   limb(shirt,hip,shoulder,w*.36,w*.235);
   orb(pants,hip,w*.285,tall*.051,w*.20);
   limb(skin,shoulder,head,headRadius*.34,headRadius*.36);
   orb(skin,head,headRadius*.83,headRadius,headRadius*.83);
-  orb(hair,v(0,head.y+headRadius*.51,head.z-headRadius*.14),headRadius*.88,headRadius*.54,headRadius*.85);
-  if(person.hairStyle===3) orb(hair,v(0,head.y+headRadius*.71,head.z-headRadius*.55),headRadius*.42,headRadius*.36,headRadius*.45);
+  orb(hair,headPoint(0,headRadius*.51,-headRadius*.14),headRadius*.88,headRadius*.54,headRadius*.85);
+  if(person.hairStyle===3) orb(hair,headPoint(0,headRadius*.71,-headRadius*.55),headRadius*.42,headRadius*.36,headRadius*.45);
   const wrists=[];
+  let toyPosition;
   for(const side of [-1,1]) {
     const thigh=v(side*w*.145,hip.y,hip.z);
-    const knee=extend(thigh,tall*.208,config.thigh,pose===2?side*.90:0);
-    const ankle=extend(knee,tall*.206,config.shin,pose===2?-side*1.98:0);
+    const knee=extend(thigh,tall*.208,config.thigh,pose===2?side*.90:reaching?side*.25:0);
+    const ankle=extend(knee,tall*.206,config.shin,pose===2?-side*1.98:reaching?-side*.16:0);
     limb(pants,thigh,knee,w*.132,w*.142);
     limb(person.shorts?skin:denim,knee,ankle,w*.098,w*.098);
     feet.push(v(ankle.x,ankle.y-tall*.023,ankle.z+(pose===3?-.031:tall*.035)));
+    if(reaching) orb(pants,knee,w*.115,w*.122,w*.118);
     const socket=v(side*w*.31,shoulder.y,shoulder.z);
-    const elbow=extend(socket,tall*.151,config.upper);
-    const wrist=extend(elbow,tall*.137,config.fore);
+    let elbow,wrist;
+    if(reaching) {
+      const reaches=side===((person.line??0)%2===0?1:-1);
+      const ground=ankle.y-tall*.054;
+      const target=reaches
+        ? v(side*w*.255,ground+tall*.072,shoulder.z+tall*.071)
+        : v(knee.x+side*w*.08,knee.y+tall*.049,knee.z-tall*.024);
+      [elbow,wrist]=reachArm(socket,target,v(side*.75,-.10,-.57),tall*.151,tall*.137);
+      if(reaches) toyPosition=v(wrist.x,ground,wrist.z+.034);
+    } else {
+      elbow=extend(socket,tall*.151,config.upper);
+      wrist=extend(elbow,tall*.137,config.fore);
+    }
     limb(shirt,socket,socket.clone().lerp(elbow,.44),w*.118,w*.12);
     limb(skin,socket.clone().lerp(elbow,.43),elbow,w*.086,w*.086);
     limb(skin,elbow,wrist,w*.079,w*.078);
     orb(skin,wrist,w*.078,tall*.024,w*.078);
     wrists.push(wrist);
-    orb(skin,v(side*headRadius*.82,head.y,head.z),headRadius*.16,headRadius*.23,headRadius*.15);
-    orb(ink,v(side*headRadius*.31,head.y+headRadius*.06,head.z+headRadius*.77),headRadius*.082,headRadius*.093,headRadius*.036);
+    orb(skin,headPoint(side*headRadius*.82,0,0),headRadius*.16,headRadius*.23,headRadius*.15);
+    orb(ink,headPoint(side*headRadius*.31,headRadius*.06,headRadius*.77),headRadius*.082,headRadius*.093,headRadius*.036);
     if(person.hairStyle===1 || person.hairStyle===2) {
-      orb(hair,v(side*headRadius*.77,head.y+headRadius*.14,head.z-headRadius*.27),
+      orb(hair,headPoint(side*headRadius*.77,headRadius*.14,-headRadius*.27),
         headRadius*.22,headRadius*(person.hairStyle===1?.64:.28),headRadius*.51);
     }
   }
@@ -977,8 +990,9 @@ function child(person,pose) {
   const scale=pose===0?tall/(top-bottom):child(person,0).scale;
   return {...person,age,cm,pose,height:(top-bottom)*scale,depth:(far-near)*scale/2,
     radius:Math.max(...components.map(part=>Math.abs(part.point.x)+part.half.x))*scale,
-    supportHeight:(shoulder.y+w*.235-bottom)*scale,head,headRadius,components,bottom,
-    center:(near+far)/2,scale,toyZ:Math.min(far-.045,Math.max(...wrists.map(p=>p.z))+.068),
+    supportHeight:(shoulder.y+w*.235-bottom)*scale,head,headRadius,headPitch,components,bottom,
+    center:(near+far)/2,scale,toyX:toyPosition?.x??0,
+    toyZ:toyPosition?.z??Math.min(far-.045,Math.max(...wrists.map(p=>p.z))+.068),
     bounds:components.filter(part=>part.material!==ink).map(part=>({
       x:part.point.x*scale,y:(part.point.y-bottom)*scale,z:(part.point.z-(near+far)/2)*scale,
       w:extent(part,'x')*scale,h:extent(part,'y')*scale,d:extent(part,'z')*scale
@@ -993,31 +1007,40 @@ function makeKid(piece,expression='neutral') {
   for(const {material,point,half,direction} of piece.components) {
     const mesh=roundedPart(rig,material,point.x,point.y,point.z,half.x*2,half.y*2,half.z*2);
     if(direction) mesh.quaternion.setFromUnitVectors(v(0,1,0),direction);
+    mesh.userData.silhouette=material!==ink;
   }
   const {head,headRadius:r}=piece;
   for(let i=-2;i<=2;i++) {
     const offset=expression==='laughing'?.035*i*i:expression==='worried'?-.023*i*i:0;
-    roundedPart(rig,ink,i*r*.132,head.y-r*.37+offset*r,head.z+r*(.80-.025*Math.abs(i)),
+    const y=-r*.37+offset*r,z=r*(.80-.025*Math.abs(i));
+    roundedPart(rig,ink,i*r*.132,head.y+y*Math.cos(piece.headPitch)-z*Math.sin(piece.headPitch),
+      head.z+y*Math.sin(piece.headPitch)+z*Math.cos(piece.headPitch),
       r*.18,r*(expression==='laughing'?.17:.066),r*.083);
   }
   if(piece.pose!==0) {
-    const z=piece.toyZ,y=piece.bottom;
+    const x=piece.toyX,z=piece.toyZ,y=piece.bottom;
     const toy=shirts[(piece.shirt+2)%shirts.length];
     if(piece.toy==='doll') {
-      roundedPart(rig,toy,0,y+.026,z,.060,.050,.079);
-      roundedPart(rig,skins[(piece.palette+2)%skins.length],0,y+.037,z+.054,.051,.055,.051);
+      roundedPart(rig,toy,x,y+.026,z,.060,.050,.079);
+      roundedPart(rig,skins[(piece.palette+2)%skins.length],x,y+.037,z+.054,.051,.055,.051);
       for(const side of [-1,1]) {
-        roundedPart(rig,toy,side*.032,y+.020,z+.005,.040,.027,.023);
-        roundedPart(rig,shoe,side*.018,y+.017,z-.043,.027,.026,.040);
+        roundedPart(rig,toy,x+side*.032,y+.020,z+.005,.040,.027,.023);
+        roundedPart(rig,shoe,x+side*.018,y+.017,z-.043,.027,.026,.040);
       }
     } else {
-      roundedPart(rig,toy,0,y+.034,z,.10,.052,.114);
-      roundedPart(rig,displayMaterial,0,y+.061,z-.003,.067,.039,.064);
+      roundedPart(rig,toy,x,y+.034,z,.10,.052,.114);
+      roundedPart(rig,displayMaterial,x,y+.061,z-.003,.067,.039,.064);
       for(const side of [-1,1]) for(const end of [-1,1]) {
-        roundedPart(rig,ink,side*.048,y+.018,z+end*.037,.024,.036,.036);
+        roundedPart(rig,ink,x+side*.048,y+.018,z+end*.037,.024,.036,.036);
       }
     }
   }
+  group.updateMatrixWorld(true);
+  const silhouette=[];
+  group.traverse(part=>{
+    if(part.userData.silhouette) silhouette.push(part.matrixWorld.clone());
+  });
+  group.userData.silhouette=silhouette;
   return group;
 }
 let previewPiece;
@@ -1147,7 +1170,6 @@ function cyclePose() {
 }
 function toggleKid(piece) {
   if(auto) return;
-  introduce(piece);
   if(tally) return;
   if(piece.support || parked.some(other=>other.support===piece)) {
     say('This child is holding their pose for the stack.');
@@ -1193,28 +1215,29 @@ function nearestSpace(piece=current(),rotate=false) {
   return null;
 }
 
-let speaking=null, speechUntil=0;
-function introduce(piece) {
-  speaking=piece;
-  speechUntil=performance.now()+4600;
+function introduction(piece) {
   const n=piece.nickname,age=piece.age;
-  const lines=['Hi, I’m '+n+'! I’m '+age+' years old.','My name is '+n+', and I’m '+age+'.',
-    'I’m '+age+' years old. Want to play?','Hey! I’m '+n+'. I’m '+age+' years old.'];
-  for(const id of ['speech','xrSpeech']) $(id).textContent=lines[piece.line??0];
+  const lines=['I’m '+n+'. I’m '+age+' years old.',n+', age '+age+'.',
+    'My name is '+n+', and I’m '+age+'.','I’m '+age+' years old. My name is '+n+'.'];
+  return lines[piece.line??0];
 }
-function updateSpeech(time) {
-  const show=Boolean(speaking && !auto && !driver && root.visible && time<speechUntil);
+function updateSpeech() {
+  const show=!auto && !tally && !driver && root.visible && (mode==='3d' || marks.length===2);
   const bubble=$('speech');
   bubble.hidden=!show || mode==='xr';
   $('xrSpeech').hidden=!show || mode!=='xr';
   if(bubble.hidden) return;
-  const p=root.localToWorld(v(speaking.x,speaking.base+speaking.height+.12,speaking.z)).project(camera);
-  if(p.z<-1 || p.z>1 || Math.abs(p.x)>1.1 || Math.abs(p.y)>1.1) {
-    bubble.hidden=true;
-    return;
+  let left=50,top=26;
+  if(carry.visible) {
+    const p=root.localToWorld(v(carry.position.x,carry.position.y+current().height+.10,carry.position.z)).project(camera);
+    if(p.z>=-1 && p.z<=1) {
+      left=Math.max(18,Math.min(82,50*(p.x+1)));
+      top=Math.max(17,Math.min(92,50*(1-p.y)));
+    }
   }
-  bubble.style.left=Math.max(18,Math.min(82,50*(p.x+1)))+'%';
-  bubble.style.top=Math.max(11,Math.min(89,50*(1-p.y)))+'%';
+  bubble.style.left=left+'%';
+  bubble.style.top=top+'%';
+  bubble.classList.toggle('aiming',carry.visible);
 }
 
 let auto=null;
@@ -1278,7 +1301,8 @@ function refresh() {
   visiblePlaced=parked.filter(piece=>!fits(piece,piece));
   const count=parked.length-visiblePlaced.length;
   for(const id of ['score','xrScore']) $(id).value=count;
-  for(const id of ['next','xrNext']) $(id).textContent=piece.nickname+' · age '+piece.age+' · '+poses[pose];
+  for(const id of ['next','xrNext']) $(id).textContent=poses[pose];
+  for(const id of ['speech','xrSpeech']) $(id).textContent=introduction(piece);
   const unplaced=mode!=='3d' && marks.length<2;
   for(const button of document.querySelectorAll('[data-auto]')) {
     button.disabled=unplaced || driver;
@@ -1296,7 +1320,6 @@ function refresh() {
 function resetGame() {
   auto=null;
   demoFramed=false;
-  speaking=null;
   visiblePlaced=[];
   parked=[];
   clear(kids);
@@ -1331,7 +1354,6 @@ function place(x,z) {
   const placed=drawKid(piece,target);
   parked.push(placed);
   if(target.partner) reaction(target.partner,target.support?'worried':'laughing');
-  introduce(placed);
   advance();
   say(target.level===3?'Triple stack. All three are hidden.':target.level===2?
     'Two hidden in one spot. Try two lying down with a sitter on top.':target.partner?
@@ -1723,6 +1745,6 @@ renderer.setAnimationLoop((time,frame) => {
   }
   tickAuto(time);
   camera.updateMatrixWorld();
-  updateSpeech(time);
+  updateSpeech();
   renderer.render(scene,camera);
 });
