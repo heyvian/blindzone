@@ -41,14 +41,13 @@
   </div>
   <div id="puzzleGuide" class="puzzle-guide" hidden>
     <strong id="puzzleRotateInstruction" aria-live="polite">Tap a kid, then tap someone nearby</strong>
-    <div id="puzzleFacing" class="puzzle-facing" role="group" aria-label="Choose who aims and who they face" hidden>
-      <select id="puzzleCast" aria-label="Choose a kid"></select>
-      <select id="puzzleTarget" aria-label="Aim at a nearby kid"></select>
-    </div>
+    <span id="puzzleAimKey" class="puzzle-aim-key" hidden>In reach</span>
+    <span id="puzzleKeyboardHint" class="puzzle-keyboard-hint">Use arrow keys to choose a kid and Enter to select or aim.</span>
     <span id="puzzleLandscapeHint">Turn your phone sideways for a wider board.</span>
   </div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
+    <div id="puzzleAimMarks" class="puzzle-aim-marks" aria-hidden="true" hidden></div>
     <div id="puzzleEndpoints" class="puzzle-endpoints" hidden>
       <button type="button" id="puzzleStartPin" class="puzzle-pin" data-side="left" hidden><strong>Start</strong><span id="puzzleStartName"></span></button>
       <button type="button" id="puzzleGoalPin" class="puzzle-pin puzzle-pin-goal" data-side="right" hidden><strong>Goal</strong><span id="puzzleGoalName"></span></button>
