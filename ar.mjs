@@ -881,15 +881,44 @@ function rebuild(reset, realign = true) {
   if (mode === 'xr' && session && reset && realign) restartAlignment();
 }
 
-const poses=['standing','bending to play','sitting cross-legged','lying on belly','kneeling'];
-// Angles are measured from vertical, with positive z pointing toward the toy.
-const jointAngles=[
-  {back:0,thigh:178,shin:182,upper:173,fore:168},
-  {back:76,thigh:164,shin:190,upper:171,fore:164},
-  {back:13,thigh:85,shin:91,upper:151,fore:121},
-  {back:90,thigh:270,shin:268,upper:125,fore:66},
-  {back:39,thigh:153,shin:271,upper:146,fore:109}
+const poses=['standing','picking up a bucket','sitting','lying on belly'];
+// Angles are measured from vertical, with positive z toward the prop.
+const standingVariants=[
+  {back:0,thigh:178,shin:182,upper:173,fore:168,spread:.11},
+  {back:3,thigh:176,shin:181,upper:169,fore:152,spread:.38},
+  {back:-2,thigh:177,shin:183,upper:173,fore:162,spread:.23}
 ];
+const sittingVariants=[
+  {label:'sitting cross-legged',back:13,thigh:85,shin:91,upper:151,fore:121,spread:.90,fold:1.98},
+  {label:'kneeling',back:27,thigh:150,shin:270,upper:148,fore:118,spread:.22,fold:.04},
+  {label:'sitting with legs out',back:10,thigh:88,shin:90,upper:157,fore:128,spread:.22,fold:0}
+];
+const bellyVariants=[
+  {back:90,thigh:270,shin:268,upper:125,fore:66,spread:.08},
+  {back:83,thigh:270,shin:266,upper:130,fore:53,spread:.21},
+  {back:90,thigh:270,shin:271,upper:106,fore:79,spread:.29}
+];
+const bucketWall=new T.CylinderGeometry(1,.73,1,18,1,true);
+const bucketBottom=new T.CylinderGeometry(.74,.73,.045,18);
+const bucketRim=new T.TorusGeometry(1,.045,6,24).rotateX(-Math.PI/2);
+const bucketHandle=new T.TorusGeometry(1,.033,6,18,Math.PI);
+const bucketWater=new T.CircleGeometry(1,24).rotateX(-Math.PI/2);
+function addBucket(rig,piece) {
+  const {bucket, bottom:y}=piece;
+  const plastic=shirts[(piece.shirt+3)%shirts.length];
+  function part(geometry,mat,x,level,z,w,h,d) {
+    const mesh=new T.Mesh(geometry,mat);
+    mesh.position.set(x,level,z);
+    mesh.scale.set(w,h,d);
+    rig.add(mesh);
+  }
+  const {x,z,radius,height,lean}=bucket;
+  part(bucketWall,plastic,x,y+height*.5,z,radius,height,radius);
+  part(bucketBottom,plastic,x,y+height*.021,z,radius,height,radius);
+  part(bucketRim,plastic,x,y+height,z,radius,radius,radius);
+  part(bucketWater,displayMaterial,x,y+height*.78,z,radius*.927,1,radius*.927);
+  part(bucketHandle,alloy,x,y+height,z,radius,radius*lean,radius);
+}
 function reachArm(shoulder,target,pole,upper,lower) {
   const delta=target.clone().sub(shoulder);
   const distance=Math.min(upper+lower-.001,Math.max(Math.abs(upper-lower)+.001,delta.length()));
@@ -905,8 +934,14 @@ function child(person,pose) {
   const {age,cm,width}=types[person.type];
   const tall=cm/100, w=ft(width)*(person.build??1);
   const reaching=pose===1;
-  const stance=age<=2?[57,99,218]:age<=6?[70,112,210]:[82,123,202];
-  const config=reaching?{back:stance[0]+(person.line??0)-1,thigh:stance[1],shin:stance[2]}:jointAngles[pose];
+  const variant=person.variants?.[pose]??0;
+  const stance=age<=2?[53,102,217]:age<=6?[66,113,210]:[78,124,204];
+  const config=reaching
+    ? {back:stance[0]+(variant-1)*5,thigh:stance[1]+(variant-1)*3,
+      shin:stance[2]-(variant-1)*2,spread:.29+variant*.11,fold:.13}
+    : [standingVariants,null,sittingVariants,bellyVariants][pose][variant];
+  const bucket=reaching?{x:(variant-1)*w*.17,z:0,radius:Math.min(.115,.083+tall*.018),
+    height:Math.min(.22,.115+tall*.055),lean:[.79,1,.86][variant]}:null;
   const components=[];
   const extend=(a,length,angle,yaw=0)=>{
     const rad=angle*Math.PI/180;
@@ -939,11 +974,11 @@ function child(person,pose) {
   orb(hair,headPoint(0,headRadius*.51,-headRadius*.14),headRadius*.88,headRadius*.54,headRadius*.85);
   if(person.hairStyle===3) orb(hair,headPoint(0,headRadius*.71,-headRadius*.55),headRadius*.42,headRadius*.36,headRadius*.45);
   const wrists=[];
-  let toyPosition;
+  if(bucket) bucket.z=shoulder.z+tall*.115;
   for(const side of [-1,1]) {
     const thigh=v(side*w*.145,hip.y,hip.z);
-    const knee=extend(thigh,tall*.208,config.thigh,pose===2?side*.90:reaching?side*.25:0);
-    const ankle=extend(knee,tall*.206,config.shin,pose===2?-side*1.98:reaching?-side*.16:0);
+    const knee=extend(thigh,tall*.208,config.thigh,side*config.spread);
+    const ankle=extend(knee,tall*.206,config.shin,-side*(config.fold??0));
     limb(pants,thigh,knee,w*.132,w*.142);
     limb(person.shorts?skin:denim,knee,ankle,w*.098,w*.098);
     feet.push(v(ankle.x,ankle.y-tall*.023,ankle.z+(pose===3?-.031:tall*.035)));
@@ -951,16 +986,14 @@ function child(person,pose) {
     const socket=v(side*w*.31,shoulder.y,shoulder.z);
     let elbow,wrist;
     if(reaching) {
-      const reaches=side===((person.line??0)%2===0?1:-1);
       const ground=ankle.y-tall*.054;
-      const target=reaches
-        ? v(side*w*.255,ground+tall*.072,shoulder.z+tall*.071)
-        : v(knee.x+side*w*.08,knee.y+tall*.049,knee.z-tall*.024);
-      [elbow,wrist]=reachArm(socket,target,v(side*.75,-.10,-.57),tall*.151,tall*.137);
-      if(reaches) toyPosition=v(wrist.x,ground,wrist.z+.034);
+      const grip=bucket.radius*.56;
+      const target=v(bucket.x+side*grip,
+        ground+bucket.height+bucket.radius*bucket.lean*.83,bucket.z-.01);
+      [elbow,wrist]=reachArm(socket,target,v(side*.83,-.081,-.55),tall*.151,tall*.137);
     } else {
       elbow=extend(socket,tall*.151,config.upper);
-      wrist=extend(elbow,tall*.137,config.fore);
+      wrist=extend(elbow,tall*.137,config.fore+(side===1&&variant===2?-8:0));
     }
     limb(shirt,socket,socket.clone().lerp(elbow,.44),w*.118,w*.12);
     limb(skin,socket.clone().lerp(elbow,.43),elbow,w*.086,w*.086);
@@ -988,11 +1021,10 @@ function child(person,pose) {
   const near=Math.min(...components.map(part=>part.point.z-extent(part,'z')));
   const far=Math.max(...components.map(part=>part.point.z+extent(part,'z')));
   const scale=pose===0?tall/(top-bottom):child(person,0).scale;
-  return {...person,age,cm,pose,height:(top-bottom)*scale,depth:(far-near)*scale/2,
+  return {...person,age,cm,pose,poseLabel:config.label??poses[pose],bucket,height:(top-bottom)*scale,depth:(far-near)*scale/2,
     radius:Math.max(...components.map(part=>Math.abs(part.point.x)+part.half.x))*scale,
     supportHeight:(shoulder.y+w*.235-bottom)*scale,head,headRadius,headPitch,components,bottom,
-    center:(near+far)/2,scale,toyX:toyPosition?.x??0,
-    toyZ:toyPosition?.z??Math.min(far-.045,Math.max(...wrists.map(p=>p.z))+.068),
+    center:(near+far)/2,scale,toyZ:Math.min(far-.045,Math.max(...wrists.map(p=>p.z))+.068),
     bounds:components.filter(part=>part.material!==ink).map(part=>({
       x:part.point.x*scale,y:(part.point.y-bottom)*scale,z:(part.point.z-(near+far)/2)*scale,
       w:extent(part,'x')*scale,h:extent(part,'y')*scale,d:extent(part,'z')*scale
@@ -1017,8 +1049,9 @@ function makeKid(piece,expression='neutral') {
       head.z+y*Math.sin(piece.headPitch)+z*Math.cos(piece.headPitch),
       r*.18,r*(expression==='laughing'?.17:.066),r*.083);
   }
-  if(piece.pose!==0) {
-    const x=piece.toyX,z=piece.toyZ,y=piece.bottom;
+  if(piece.bucket) addBucket(rig,piece);
+  else if(piece.pose!==0) {
+    const x=0,z=piece.toyZ,y=piece.bottom;
     const toy=shirts[(piece.shirt+2)%shirts.length];
     if(piece.toy==='doll') {
       roundedPart(rig,toy,x,y+.026,z,.060,.050,.079);
@@ -1055,7 +1088,8 @@ function person(type,compact=false) {
   const random=limit=>Math.floor(Math.random()*limit);
   return {type,palette:random(skins.length),hairStyle:random(4),shirt:random(shirts.length),
     shorts:Math.random()<.4,build:compact?.82:[.78,.91,1.04,1.21,1.39][random(5)],
-    toy:Math.random()<.5?'doll':'car',nickname:names[random(names.length)],line:random(4)};
+    toy:Math.random()<.5?'doll':'car',nickname:names[random(names.length)],line:random(4),
+    variants:poses.map(()=>random(3))};
 }
 function refill() {
   if(!deck.length) {
@@ -1195,7 +1229,7 @@ function previewCombo() {
     return;
   }
   if(!piece.pose) {
-    say('Change from standing to a play pose. Try lying down or sitting cross-legged.');
+    say('Change from standing to a play pose. Try lying down or sitting.');
     return;
   }
   suggestedTarget=findCombo(piece);
@@ -1258,7 +1292,7 @@ function toggleKid(piece) {
   }
   const replacement=drawKid(next,piece,piece);
   parked[parked.indexOf(piece)]=replacement;
-  say(replacement.nickname+' · '+poses[replacement.pose]+(fits(replacement,replacement)?' · hidden':' · visible'));
+  say(replacement.nickname+' · '+replacement.poseLabel+(fits(replacement,replacement)?' · hidden':' · visible'));
   refresh();
 }
 function pickedKid() {
@@ -1336,7 +1370,7 @@ function tickAuto(time) {
   auto.time=time+55;
   for(let i=0;i<2;i++) {
     const personToPlace=person(0,true);
-    const options=[2,3,4,1,0].map(index=>child(personToPlace,index));
+    const options=[2,3,1,0].map(index=>child(personToPlace,index));
     let best=null;
     for(const piece of options) {
       const trial=nearestSpace(piece,true);
@@ -1377,7 +1411,7 @@ function refresh() {
   visiblePlaced=parked.filter(piece=>!fits(piece,piece));
   const count=parked.length-visiblePlaced.length;
   for(const id of ['score','xrScore']) $(id).value=count;
-  for(const id of ['next','xrNext']) $(id).textContent=poses[pose];
+  for(const id of ['next','xrNext']) $(id).textContent=piece.poseLabel;
   for(const id of ['speech','xrSpeech']) $(id).textContent=introduction(piece);
   const unplaced=mode!=='3d' && marks.length<2;
   for(const button of document.querySelectorAll('[data-auto]')) {
