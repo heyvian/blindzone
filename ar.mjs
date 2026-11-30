@@ -16,6 +16,7 @@ import {createDeparture} from './departure.mjs';
 import {directions,puzzles,phoneCall,reactionLabels,reactionProps,reactionReach,traceReaction} from './visibility-puzzle.mjs';
 import {createChainVisuals} from './chain-visuals.mjs';
 import {createPuzzleActivity} from './puzzle-activity.mjs';
+import {createPuzzleFullscreen} from './puzzle-fullscreen.mjs';
 import {makePuzzleYard} from './puzzle-yard.mjs';
 import {namedCast} from './named-cast.mjs';
 import {styleCharacterPart,addCharacterClothes} from './character-clothes.mjs';
@@ -82,6 +83,7 @@ sun.position.set(5,10,4);
 scene.add(sun);
 const screen = $('screen');
 const stage=screen.closest('.stage');
+const puzzleFullscreen=createPuzzleFullscreen(stage,$('puzzleFullscreen'));
 const touchDefault=window.matchMedia('(pointer: coarse)');
 let touchInput=touchDefault.matches;
 let aimedTarget=null;
@@ -1759,6 +1761,9 @@ function makePuzzleLayout(level,index){
 function setPuzzleControls(active){
   for(const id of ['puzzleHeader','puzzleControls'])$(id).hidden=!active;
   for(const id of ['packingControls','vehicleSetup','bestScore'])$(id).hidden=active;
+  puzzleFullscreen.setAvailable(active);
+  if(active)renderer.domElement.setAttribute('aria-describedby','puzzleRotateInstruction');
+  else renderer.domElement.removeAttribute('aria-describedby');
   stage.closest('.layout').toggleAttribute('data-puzzle',active);
   if(!active)$('puzzleEndpoints').hidden=true;
 }
@@ -1801,6 +1806,8 @@ function startPuzzle(index){
   $('puzzleGoal').textContent=`Get ${finish.name} to ${finish.goal}.`;
   $('puzzleStartName').textContent=parked[startIndex].nickname;
   $('puzzleGoalName').textContent=finish.name;
+  $('puzzleStartPin').setAttribute('aria-label',`Start. Rotate ${parked[startIndex].nickname}.`);
+  $('puzzleGoalPin').setAttribute('aria-label',`Goal. Rotate ${finish.name}.`);
   updatePuzzleYardProgress();
   $('puzzleCast').replaceChildren(...parked.map((piece,i)=>{
     const button=document.createElement('button');
@@ -1808,7 +1815,7 @@ function startPuzzle(index){
     if(i===goalIndex)button.dataset.endpoint='goal';
     const label=piece.nickname+' · '+(namedCast[piece.character]?.action??reactionLabels[piece.puzzleKind]??'playing');
     button.textContent=i===startIndex?'Start · '+label:i===goalIndex?'Goal · '+piece.nickname:label;
-    button.title='Turn '+piece.nickname;
+    button.title='Rotate '+piece.nickname+' to face a new direction';
     button.onclick=()=>rotatePuzzleChild(i);
     return button;
   }));
@@ -1816,7 +1823,7 @@ function startPuzzle(index){
   recomputePuzzlePath(now);
   refresh();setView();
   updatePuzzleCall(0);
-  stage.scrollIntoView({block:'start'});
+  if(!stage.hasAttribute('data-immersive'))stage.scrollIntoView({block:'start'});
   $('puzzleCast').scrollLeft=0;
   $('puzzleCast').children[startIndex].focus({preventScroll:true});
 }
@@ -1927,9 +1934,7 @@ function updatePuzzleControls(){
     const relay=Object.hasOwn(reactionProps,piece.puzzleKind);
     puzzleAim.position.set(piece.x,piece.height+.08,piece.z);
     puzzleAim.setDirection(v(x,0,z));
-    puzzleAim.setLength(relay?reactionReach(piece.puzzleKind):.33,.16,.10);
-    const color=puzzle.active.has(puzzle.selected)?(piece.puzzleKind==='water'?0x8bdcff:0xf9dc75):0x769184;
-    puzzleAim.setColor(new T.Color(color));
+    puzzleAim.setLength(relay?reactionReach(piece.puzzleKind):.40,.21,.14);
   }
 }
 function rotatePuzzleChild(index=puzzle?.selected){
@@ -3203,6 +3208,7 @@ function syncView() {
   model.visible=neighborhood.visible=mode==='3d';
   streetProps.visible=mode==='3d';
   driverAvatar.visible=mode==='3d' && !driver;
+  puzzleActivity.setMarkersVisible(mode==='3d'&&!driver);
   const glass=coachwork.userData.windshield;
   glass.material=driver?interiorGlass:glass.userData.exteriorMaterial;
   glass.visible=!driver||sizes.setback>sizes.length+.15;
@@ -3233,7 +3239,12 @@ $('revealDriver').onclick=()=>{
 };
 $('replayEnding').onclick=startEnding;
 $('startRound').onclick=beginRound;
-$('startPuzzle').onclick=()=>startPuzzle(0);
+$('startPuzzle').onclick=()=>{
+  puzzleFullscreen.enter();
+  startPuzzle(0);
+};
+$('puzzleStartPin').onclick=()=>{if(puzzle)rotatePuzzleChild(puzzle.startIndex);};
+$('puzzleGoalPin').onclick=()=>{if(puzzle)rotatePuzzleChild(puzzle.goalIndex);};
 $('puzzleLevel').onchange=event=>startPuzzle(Number(event.target.value));
 $('puzzleRetry').onclick=()=>startPuzzle(puzzle.index);
 $('puzzleNext').onclick=()=>{

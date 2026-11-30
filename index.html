@@ -24,8 +24,13 @@
 </div>
 <div class="layout" id="play">
 <section class="stage" aria-label="Game">
-  <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" class="primary" aria-pressed="false">Driver’s view</button></div></div>
+  <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" class="primary" aria-pressed="false">Driver’s view</button><button id="puzzleFullscreen" type="button" hidden>Full screen</button></div></div>
   <div id="queuePanel" class="queue-panel"><span class="field-label">Next up</span><ol id="queue" aria-label="Upcoming children"></ol></div>
+  <div class="puzzle-guide">
+    <strong id="puzzleRotateInstruction"><span aria-hidden="true">↻</span> Tap a kid to rotate</strong>
+    <span class="puzzle-live-key">Ring means in chain</span>
+    <span id="puzzleLandscapeHint">Turn your phone sideways for a wider view.</span>
+  </div>
   <div id="puzzleHeader" class="puzzle-header" hidden>
     <div><label for="puzzleLevel" class="field-label">Puzzle</label><select id="puzzleLevel"></select></div>
     <div id="puzzlePressure" aria-label="Driver’s phone call" role="status"><span id="puzzleCaller"></span><strong id="puzzleDriver"></strong></div>
@@ -35,9 +40,9 @@
   </div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
-    <div id="puzzleEndpoints" class="puzzle-endpoints" aria-hidden="true" hidden>
-      <div id="puzzleStartPin" class="puzzle-pin" data-side="left" hidden><strong>Start</strong><span id="puzzleStartName"></span></div>
-      <div id="puzzleGoalPin" class="puzzle-pin puzzle-pin-goal" data-side="right" hidden><strong>Goal</strong><span id="puzzleGoalName"></span></div>
+    <div id="puzzleEndpoints" class="puzzle-endpoints" hidden>
+      <button type="button" id="puzzleStartPin" class="puzzle-pin" data-side="left" hidden><strong>Start</strong><span id="puzzleStartName"></span></button>
+      <button type="button" id="puzzleGoalPin" class="puzzle-pin puzzle-pin-goal" data-side="right" hidden><strong>Goal</strong><span id="puzzleGoalName"></span></button>
     </div>
     <div class="score"><output id="score">0</output><div><span>kids hidden</span><small id="bestScore"></small></div></div>
     <button id="overview" hidden>Zoom out</button>
