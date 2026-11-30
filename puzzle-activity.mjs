@@ -33,23 +33,19 @@ export function createPuzzleActivity(){
   function mutedMaterial(original){
     if(!original?.color?.isColor)return original;
     if(mutedMaterials.has(original))return mutedMaterials.get(original);
-    const {h,s,l}=original.color.getHSL({},SRGBColorSpace);
     const muted=original.clone();
-    muted.color.setHSL(h,s*.43,l*.86,SRGBColorSpace);
-    if(original.map||original.vertexColors){
-      // Apply the same treatment to pigments in maps and vertex colors after
-      // Three has combined them with the base color. The originals stay shared.
-      muted.onBeforeCompile=(shader,renderer)=>{
-        original.onBeforeCompile.call(muted,shader,renderer);
-        shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
-          #include <color_fragment>
-          float puzzleLuminance=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722));
-          diffuseColor.rgb=mix(vec3(puzzleLuminance),diffuseColor.rgb,0.43);
-        `);
-      };
-      const key=original.customProgramCacheKey();
-      muted.customProgramCacheKey=()=>key+'|puzzle-muted';
-    }
+    // Once lighting and textures have been applied, turn the complete shaded
+    // colour into luminance, keeping stripes, facial features and highlights.
+    muted.onBeforeCompile=(shader,renderer)=>{
+      original.onBeforeCompile.call(muted,shader,renderer);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <dithering_fragment>',`
+        #include <dithering_fragment>
+        float puzzleGray=dot(gl_FragColor.rgb,vec3(0.2126,0.7152,0.0722));
+        gl_FragColor.rgb=vec3(puzzleGray * 0.88);
+      `);
+    };
+    const key=original.customProgramCacheKey();
+    muted.customProgramCacheKey=()=>key+'|puzzle-grayscale';
     mutedMaterials.set(original,muted);
     return muted;
   }

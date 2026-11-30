@@ -603,7 +603,7 @@ function showVisibility(preview=null,canPlace=true,previewVisible=false) {
   const label=driver?'Driver’s view · drag to look':visible?'Child crosses the sightline':!canPlace?'Space occupied':preview?'Fully inside the wedge':'Hood blind zone';
   if(signal.textContent!==label)signal.textContent=label;
   signal.dataset.state=visible||!canPlace?'outside':'inside';
-  wedgeSurface.color.set(visible || !canPlace?pastelRed:pastelGreen);
+  wedgeSurface.color.set(puzzle?.phase==='setup'?0xe1e1e1:visible || !canPlace?pastelRed:pastelGreen);
   wedgeEdge.color.set(visible || !canPlace?0xffada7:0xc9f6ba);
   if(calmFace) calmFace.visible=!visible;
   if(shockedFace) shockedFace.visible=visible;
@@ -1598,6 +1598,28 @@ function updateSpeech() {
   bubble.style.setProperty('--tail-x','calc(50% + '+tail+'px)');
   bubble.classList.toggle('aiming',carry.visible);
 }
+function updatePuzzleDriverSpeech(){
+  const bubble=$('puzzleDriverSpeech');
+  bubble.hidden=mode!=='3d'||!puzzle||puzzle.phase==='left'||!bubble.textContent;
+  if(bubble.hidden)return;
+  const {clientWidth:width,clientHeight:height}=screen;
+  const {offsetWidth:bubbleWidth,offsetHeight:bubbleHeight}=bubble;
+  if(driver){
+    bubble.dataset.tail='bottom';
+    bubble.style.left='12px';
+    bubble.style.top=Math.max(6,height-bubbleHeight-15)+'px';
+    return;
+  }
+  const mouth=driverHead.localToWorld(v(0,-.042,.095)).project(camera);
+  const x=(1+mouth.x)*width/2,y=(1-mouth.y)*height/2;
+  const onRight=x+bubbleWidth+23<=width||x<width/2;
+  const left=T.MathUtils.clamp(onRight?x+13:x-bubbleWidth-13,6,width-bubbleWidth-6);
+  const top=T.MathUtils.clamp(y-bubbleHeight/2,6,height-bubbleHeight-6);
+  bubble.dataset.tail=onRight?'left':'right';
+  bubble.style.left=left+'px';
+  bubble.style.top=top+'px';
+  bubble.style.setProperty('--bubble-tail-y',T.MathUtils.clamp(y-top,8,bubbleHeight-8)+'px');
+}
 // Pulse the ghost and its marker on touch as a pending-placement cue without
 // changing the model's size or hiding its fit against the edge of the wedge.
 function updateGhost(time){
@@ -1619,6 +1641,7 @@ let puzzle=null;
 let packingPreset;
 let suburbanIntroduced=false,explorerUnlocked=false,bossUnlocked=false;
 const puzzleAim=new T.ArrowHelper(v(0,0,1),v(),1,0x8bdcff,.17,.12);
+const puzzleDirections=[...$('puzzleFacing').querySelectorAll('button')];
 const chainVisuals=createChainVisuals(root);
 const puzzleActivity=createPuzzleActivity();
 root.add(puzzleAim);
@@ -1765,7 +1788,11 @@ function setPuzzleControls(active){
   if(active)renderer.domElement.setAttribute('aria-describedby','puzzleRotateInstruction');
   else renderer.domElement.removeAttribute('aria-describedby');
   stage.closest('.layout').toggleAttribute('data-puzzle',active);
-  if(!active)$('puzzleEndpoints').hidden=true;
+  if(!active){
+    $('puzzleEndpoints').hidden=true;
+    $('puzzleFacing').hidden=true;
+    $('puzzleDriverSpeech').hidden=true;
+  }
 }
 function startPuzzle(index){
   placementEffects.stopPhone();
@@ -1796,7 +1823,7 @@ function startPuzzle(index){
   const goalIndex=level.actors.findIndex(actor=>actor.kind==='stand');
   const finish=level.actors[goalIndex];
   const now=performance.now();
-  puzzle={index,level,boardEnd,startIndex,goalIndex,selected:startIndex,phase:'setup',deadline:now+level.seconds*1000,
+  puzzle={index,level,boardEnd,startIndex,goalIndex,selected:startIndex,moved:false,phase:'setup',deadline:now+level.seconds*1000,
     call:phoneCall(),beat:-1,trail:previousTrail,active:new Set(),keys:[],discovered:new Set(),
     toyCount:level.actors.length+(level.decoys?.length??0)-1};
   if(index===3)puzzle.vehicleBounds=new T.Box3().setFromObject(coachwork,true);
@@ -1850,7 +1877,7 @@ function leavePuzzle(){
 }
 function updatePuzzleEndpointPins(){
   const overlay=$('puzzleEndpoints');
-  overlay.hidden=puzzle?.phase!=='setup'||driver||mode!=='3d';
+  overlay.hidden=puzzle?.phase!=='setup'||puzzle.moved||driver||mode!=='3d';
   if(overlay.hidden)return;
   const {clientWidth:width,clientHeight:height}=screen;
   const endpoints=[['puzzleStartPin',puzzle.startIndex,'left'],['puzzleGoalPin',puzzle.goalIndex,'right']];
@@ -1895,8 +1922,13 @@ function updatePuzzleCall(progress){
   const [caller,reply]=puzzle.call[beat];
   placementEffects.phone(beat,caller.length+reply.length);
   $('puzzleCaller').textContent='Phone · “'+caller+'”';
-  $('puzzleDriver').textContent='Driver · “'+reply+'”';
+  setPuzzleDriverLine(reply);
   $('puzzlePressure').toggleAttribute('data-urgent',beat>=2);
+}
+function setPuzzleDriverLine(line){
+  const quote='“'+line+'”';
+  $('puzzleDriver').textContent='Driver · '+quote;
+  $('puzzleDriverSpeech').textContent=quote;
 }
 function nextPuzzleLevel(){
   if(puzzle.phase==='seen'&&puzzle.index<3)return puzzle.index===2?3:2;
@@ -1907,6 +1939,17 @@ function showPuzzleCharacter(piece,line){
   const profile=namedCast[piece.character],caption=$('puzzleCharacter');
   caption.hidden=!profile;
   if(profile)caption.textContent=`${piece.nickname} · “${line??profile.lines[piece.turn%profile.lines.length]}”`;
+}
+function updatePuzzleDirectionArrows(){
+  if($('puzzleFacing').hidden)return;
+  const {x,z,height}=parked[puzzle.selected];
+  const origin=v(x,height+.08,z).project(camera);
+  for(const button of puzzleDirections){
+    const [dx,dz]=directions[Number(button.dataset.facing)];
+    const aim=v(x+dx,height+.08,z+dz).project(camera);
+    const angle=Math.atan2((aim.x-origin.x)*camera.aspect,aim.y-origin.y);
+    button.firstElementChild.style.transform=`rotate(${angle}rad)`;
+  }
 }
 function updatePuzzleControls(){
   const editable=puzzle.phase==='setup'&&!driver;
@@ -1928,8 +1971,16 @@ function updatePuzzleControls(){
   }
   const piece=parked[puzzle.selected];
   showPuzzleCharacter(piece);
+  $('puzzleFacing').hidden=!editable;
   puzzleAim.visible=editable;
   if(editable){
+    $('puzzleSelectedChild').textContent=piece.nickname;
+    for(const button of puzzleDirections){
+      const turn=Number(button.dataset.facing),current=turn===piece.turn;
+      button.setAttribute('aria-pressed',String(current));
+      button.disabled=!current&&!puzzleFit(piece,flatTarget(piece.x,piece.z,turn),parked);
+    }
+    updatePuzzleDirectionArrows();
     const [x,z]=directions[piece.turn];
     const relay=Object.hasOwn(reactionProps,piece.puzzleKind);
     puzzleAim.position.set(piece.x,piece.height+.08,piece.z);
@@ -1937,16 +1988,19 @@ function updatePuzzleControls(){
     puzzleAim.setLength(relay?reactionReach(piece.puzzleKind):.40,.21,.14);
   }
 }
-function rotatePuzzleChild(index=puzzle?.selected){
+function rotatePuzzleChild(index=puzzle?.selected,facing){
   if(!puzzle||puzzle.phase!=='setup'||driver||performance.now()>=puzzle.deadline||!parked[index])return;
   puzzle.selected=index;
   const piece=parked[index];
+  if(facing===piece.turn)return;
   if(piece.character==='odin')placementEffects.reaction('story',.85);
-  for(const amount of [1,2,3]){
-    const target=flatTarget(piece.x,piece.z,(piece.turn+amount)%4);
+  const turns=facing===undefined?[1,2,3].map(amount=>(piece.turn+amount)%4):[facing];
+  for(const turn of turns){
+    const target=flatTarget(piece.x,piece.z,turn);
     if(!puzzleFit(piece,target,parked))continue;
     Object.assign(piece,placedChild(piece,target));
     piece.group.rotation.y=piece.turn*Math.PI/2;
+    puzzle.moved=true;
     updateActivityClearance();
     recomputePuzzlePath(performance.now());
     updatePuzzleControls();
@@ -2081,7 +2135,7 @@ function finishPuzzle(time){
   puzzle.preview=null;
   placementEffects.stopPhone();
   $('puzzleCaller').textContent='';
-  $('puzzleDriver').textContent='Driver · “'+payoff[0]+'”';
+  setPuzzleDriverLine(payoff[0]);
   $('puzzlePressure').removeAttribute('data-urgent');
   placementEffects.reaction(payoff[2]);
   if(reducedMotion.matches)showPuzzleReveal();
@@ -2911,7 +2965,7 @@ function endingCaption(title,line,impact=false) {
 }
 function updateDriverAside(){
   const aside=$('driverAside');
-  aside.hidden=Boolean(ending)||!driver||!parked.length;
+  aside.hidden=Boolean(puzzle||ending)||!driver||!parked.length;
   if(!aside.hidden)aside.textContent=visiblePlaced.length?'Wait. Where did they come from?':
     'Looks clear from up here. Must be a very quiet neighborhood.';
 }
@@ -3203,6 +3257,7 @@ function setView() {
   syncView();
   camera.updateMatrixWorld();
   updatePuzzleEndpointPins();
+  if(puzzle)updatePuzzleDirectionArrows();
 }
 function syncView() {
   model.visible=neighborhood.visible=mode==='3d';
@@ -3245,6 +3300,9 @@ $('startPuzzle').onclick=()=>{
 };
 $('puzzleStartPin').onclick=()=>{if(puzzle)rotatePuzzleChild(puzzle.startIndex);};
 $('puzzleGoalPin').onclick=()=>{if(puzzle)rotatePuzzleChild(puzzle.goalIndex);};
+for(const button of puzzleDirections){
+  button.onclick=()=>rotatePuzzleChild(puzzle?.selected,Number(button.dataset.facing));
+}
 $('puzzleLevel').onchange=event=>startPuzzle(Number(event.target.value));
 $('puzzleRetry').onclick=()=>startPuzzle(puzzle.index);
 $('puzzleNext').onclick=()=>{
@@ -3699,5 +3757,6 @@ renderer.setAnimationLoop((time,frame) => {
   camera.updateMatrixWorld();
   updateGhost(time);
   updateSpeech();
+  updatePuzzleDriverSpeech();
   renderer.render(scene,camera);
 });

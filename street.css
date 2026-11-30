@@ -268,6 +268,23 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   border-radius: 50%;
   content: "";
 }
+.puzzle-facing { display: flex; align-items: center; gap: 7px; margin-inline-start: auto; min-width: 0; }
+.puzzle-facing strong { color: #b8e7fa; font-size: .83rem; }
+.puzzle-directions { display: flex; gap: 3px; }
+.puzzle-directions button {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  min-height: 35px;
+  padding: 0;
+}
+.puzzle-directions button span { font: 700 1.35rem/1 system-ui, sans-serif; }
+.stage .puzzle-directions button[aria-pressed="true"],
+.stage .puzzle-directions button[aria-pressed="true"]:hover:enabled {
+  background: #b8e7fa;
+  color: #192a31;
+  border-color: #b8e7fa;
+}
 #puzzleLandscapeHint { display: none; color: var(--console-muted); font-size: .75rem; }
 .puzzle-header {
   display: flex;
@@ -486,6 +503,28 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   border: 5px solid transparent;
   border-top-color: #fffdf1;
   content: "";
+}
+.puzzle-driver-speech {
+  --bubble-fill: #fffdf1;
+  width: max-content;
+  max-width: min(44%, 16rem);
+  transform: none;
+  background: var(--bubble-fill);
+}
+.puzzle-driver-speech::after {
+  position: absolute;
+  top: var(--bubble-tail-y, 50%);
+  transform: translateY(-50%);
+  border: 6px solid transparent;
+  content: "";
+}
+.puzzle-driver-speech[data-tail="left"]::after { right: 100%; border-right-color: var(--bubble-fill); }
+.puzzle-driver-speech[data-tail="right"]::after { left: 100%; border-left-color: var(--bubble-fill); }
+.puzzle-driver-speech[data-tail="bottom"]::after {
+  top: 100%;
+  left: 14px;
+  transform: none;
+  border-top-color: var(--bubble-fill);
 }
 .combo-hint, .driver-aside {
   z-index: 5;
@@ -776,6 +815,7 @@ input[type=number] { width: 100%; min-height: 36px; padding: 7px; border: 1px so
   .layout[data-puzzle] .stage-controls { margin-inline-start: auto; }
   .puzzle-guide { column-gap: 7px; padding-inline: 10px; }
   #puzzleRotateInstruction { font-size: .92rem; }
+  .puzzle-facing { margin-inline-start: 0; }
 }
 
 body:has(.stage[data-immersive]) { overflow: hidden; overscroll-behavior: none; }

@@ -28,7 +28,16 @@
   <div id="queuePanel" class="queue-panel"><span class="field-label">Next up</span><ol id="queue" aria-label="Upcoming children"></ol></div>
   <div class="puzzle-guide">
     <strong id="puzzleRotateInstruction"><span aria-hidden="true">↻</span> Tap a kid to rotate</strong>
-    <span class="puzzle-live-key">Ring means in chain</span>
+    <span class="puzzle-live-key">Colour = in the chain</span>
+    <div id="puzzleFacing" class="puzzle-facing" role="group" aria-label="Set the selected kid’s facing" hidden>
+      <strong id="puzzleSelectedChild"></strong>
+      <div class="puzzle-directions">
+        <button type="button" data-facing="2" aria-label="Face the hood" title="Face the hood"><span aria-hidden="true">↑</span></button>
+        <button type="button" data-facing="1" aria-label="Face right of the hood" title="Face right of the hood"><span aria-hidden="true">↑</span></button>
+        <button type="button" data-facing="0" aria-label="Face the street" title="Face the street"><span aria-hidden="true">↑</span></button>
+        <button type="button" data-facing="3" aria-label="Face left of the hood" title="Face left of the hood"><span aria-hidden="true">↑</span></button>
+      </div>
+    </div>
     <span id="puzzleLandscapeHint">Turn your phone sideways for a wider view.</span>
   </div>
   <div id="puzzleHeader" class="puzzle-header" hidden>
@@ -47,6 +56,7 @@
     <div class="score"><output id="score">0</output><div><span>kids hidden</span><small id="bestScore"></small></div></div>
     <button id="overview" hidden>Zoom out</button>
     <div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
+    <div id="puzzleDriverSpeech" class="speech puzzle-driver-speech" aria-hidden="true" hidden></div>
     <p id="driverAside" class="driver-aside" hidden></p>
     <div id="endingCaption" class="driver-aside ending-caption" role="status" hidden>
       <strong id="endingTitle"></strong><span id="endingLine"></span>
