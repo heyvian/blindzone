@@ -36,6 +36,8 @@ let groundY = 0, calibration = 0;
 const scene = new T.Scene();
 const root = new T.Group();
 const model = new T.Group();
+const driverAvatar=new T.Group();
+let cabinView=false;
 const board = new T.Group();
 const kids = new T.Group();
 const carry=new T.Group();
@@ -43,7 +45,7 @@ const floor=new T.Mesh(new T.PlaneGeometry(70,70),new T.MeshStandardMaterial({co
 floor.rotation.x=-Math.PI/2;
 floor.position.y=-.016;
 scene.add(floor);
-root.add(model,board,kids,carry);
+root.add(model,driverAvatar,board,kids,carry);
 scene.add(root,new T.HemisphereLight(0xeaf4ff,0x756452,2.3));
 const sun = new T.DirectionalLight(0xffffff,2);
 sun.position.set(5,10,4);
@@ -66,7 +68,7 @@ const ray = new T.Raycaster();
 const carryPlane = new T.Plane(v(0,1,0),0);
 const material = (color, options={}) => new T.MeshStandardMaterial({color,side:T.DoubleSide,...options});
 const paint = new T.MeshPhysicalMaterial({color:0x54748e,side:T.DoubleSide,roughness:.37,metalness:.26,clearcoat:.74,clearcoatRoughness:.26});
-const glass = material(0x36596e,{transparent:true,opacity:.62,depthWrite:false});
+const glass = material(0x36596e,{transparent:true,opacity:.41,depthWrite:false});
 const headlamp=material(0xe9f7ff);
 const tailLamp=material(0xeb3839);
 const alloy=material(0x9aa6ac);
@@ -74,6 +76,9 @@ const brightTrim=material(0xc0c5c8,{metalness:.52,roughness:.28});
 const bumperTrim=material(0x283138);
 const goldBadge=material(0xc29b42,{metalness:.48});
 const plate=material(0xb3b7ad);
+const tanSeat=material(0x9f7350),clothSeat=material(0x484b50),dashMaterial=material(0x22262c);
+const displayMaterial=material(0x48788d,{emissive:0x183348,emissiveIntensity:.53});
+const driverClothes=material(0x447784);
 const rubber = material(0x172027);
 const wedgeSurface=new T.MeshBasicMaterial({color:0xe8f46d,transparent:true,opacity:.20,depthWrite:false,side:T.DoubleSide});
 const wedgeEdge=new T.LineBasicMaterial({color:0xebfb8a,transparent:true,opacity:.51,depthWrite:false});
@@ -202,7 +207,7 @@ $('difficulty').onchange=()=>{
   say('Driver eye height updated. The wedge and hidden count reflect the new sightline.');
 };
 
-function sections(stations, mat, recordHood = false) {
+function sections(stations, mat, recordHood = false, openTop = false) {
   const vertices = [];
   const rings = stations.map(([depth,width,bottom,top]) => [
     v(-width*.45,bottom,-depth),v(width*.45,bottom,-depth),
@@ -217,6 +222,7 @@ function sections(stations, mat, recordHood = false) {
   }
   for(let i=0;i<rings.length-1;i++) {
     for(let j=0;j<8;j++) {
+      if(openTop && j===4) continue;
       const k=(j+1)%8;
       triangle(rings[i][j],rings[i][k],rings[i+1][k]);
       triangle(rings[i][j],rings[i+1][k],rings[i+1][j]);
@@ -335,28 +341,28 @@ function buildVehicle() {
     [l,hoodWidth,sill,r]],paint,true);
   const tailTop=sedan?inch(37):pickup?inch(53):belt;
   if(pickup) {
-    sections([[l,bodyWidth,sill,belt],[cabinEnd,bodyWidth,sill,belt]],paint);
+    sections([[l,bodyWidth,sill,belt],[cabinEnd,bodyWidth,sill,belt]],paint,false,true);
     sections([[cabinEnd,bodyWidth*.98,sill,tailTop-.23],[length,bodyWidth*.95,sill,tailTop-.23]],paint);
     for(const sign of [-1,1]) box(model,.10,.22,length-cabinEnd,sign*(bodyWidth*.475-.05),tailTop-.11,-(cabinEnd+length)/2,paint);
     box(model,bodyWidth*.93,.22,.10,0,tailTop-.11,-length+.05,paint);
   } else {
-    sections([[l,bodyWidth,sill,belt],[length*.88,bodyWidth,sill,tailTop],
-      [length,bodyWidth*.92,sill,tailTop-.025]],paint);
+    sections([[l,bodyWidth,sill,belt],[cabinEnd,bodyWidth*.96,sill,belt]],paint,false,true);
+    sections([[cabinEnd,bodyWidth*.96,sill,tailTop],[length,bodyWidth*.92,sill,tailTop-.025]],paint);
   }
   const roofStart=cabinStart+(cabinEnd-cabinStart)*windshield;
   const roofEnd=Math.max(roofStart+.08,cabinStart+(cabinEnd-cabinStart)*backlight);
   sections([[cabinStart+.002,bodyWidth*.88,belt,belt+.045],
     [roofStart,bodyWidth*.86*roofWidth,belt,bodyHeight-.055],
     [roofEnd,bodyWidth*.86*roofWidth,belt,bodyHeight-.055],
-    [cabinEnd,bodyWidth*.86,belt,belt+.045]],glass);
+    [cabinEnd,bodyWidth*.86,belt,belt+.045]],glass).userData.cabinShell=true;
   sections([[roofStart,bodyWidth*.85*roofWidth,bodyHeight-.065,bodyHeight],
-    [roofEnd,bodyWidth*.85*roofWidth,bodyHeight-.065,bodyHeight]],paint);
+    [roofEnd,bodyWidth*.85*roofWidth,bodyHeight-.065,bodyHeight]],paint).userData.cabinShell=true;
   nose(style,hoodWidth,h,sill);
   rear(style,bodyWidth,tailTop,belt,bodyHeight,length,sill);
   for(const sign of [-1,1]) {
     if(style.rails) {
       const railLength=(roofEnd-roofStart)*.88;
-      box(model,.042,.027,railLength,sign*bodyWidth*.346,bodyHeight-.008,-(roofStart+roofEnd)/2,bumperTrim);
+      box(model,.042,.027,railLength,sign*bodyWidth*.346,bodyHeight-.008,-(roofStart+roofEnd)/2,bumperTrim).userData.cabinShell=true;
     }
     const shoulderDepth=Math.max(.16,length-l-.20);
     box(model,.018,.027,shoulderDepth,sign*(bodyWidth*.474),belt*style.shoulder,-l-shoulderDepth/2,brightTrim);
@@ -490,11 +496,114 @@ function inForwardStrip(x,z,radius=0,height=0) {
     height<=Math.min(forwardCeiling(z-radius),forwardCeiling(z+radius));
 }
 
+
+function buildCabin() {
+  clear(driverAvatar);
+  const origin=eye();
+  const width=inch(profile.width);
+  const roof=inch(profile.height);
+  const cowl=-sizes.length;
+  const seatX=T.MathUtils.clamp(Math.abs(origin.x),width*.19,width*.29);
+  const leather=profile.name.includes('Escalade')?tanSeat:clothSeat;
+  const seatBase=Math.min(origin.y-.74,sizes.hoodRear-.11);
+  const seatsZ=origin.z-.15;
+  const dashZ=Math.max(cowl-.23,origin.z+.30);
+  const upper=Number.isFinite(forwardSlope)?origin.y+forwardSlope*(dashZ-origin.z):origin.y-.22;
+  const dashTop=Math.min(origin.y-.22,upper-.046);
+  const dashWidth=width*.79;
+  box(model,width*.85,.06,Math.max(1.60,dashZ-seatsZ+1.04),0,seatBase-.372,seatsZ-.28,dashMaterial);
+  box(model,dashWidth,.16,.26,0,dashTop-.082,dashZ,dashMaterial);
+  box(model,dashWidth*.96,.020,.05,0,dashTop-.09,dashZ-.132,brightTrim);
+  const consoleWidth=profile.body==='pickup'?.32:.22;
+  box(model,consoleWidth,.17,Math.max(.42,dashZ-seatsZ),
+    0,seatBase+.11,(seatsZ+dashZ)/2,dashMaterial);
+  const tallDisplay=['shield','chevrolet','ford','gmc'].includes(exterior[profile.name].grille);
+  box(model,tallDisplay?.221:.162,tallDisplay?.123:.092,.027,0,dashTop-.095,dashZ-.146,dashMaterial);
+  box(model,tallDisplay?.183:.133,tallDisplay?.086:.063,.013,0,dashTop-.091,dashZ-.163,displayMaterial);
+  for(let i=0;i<3;i++) box(model,.018,.013,.008,(i-1)*.038,dashTop-.158,dashZ-.161,brightTrim);
+
+  for(const sign of [-1,1]) {
+    const x=sign*seatX;
+    const seatW=Math.min(.48,width*.235);
+    box(model,seatW,.146,.46,x,seatBase,seatsZ,leather);
+    const back=box(model,seatW*.92,.53,.15,x,seatBase+.32,seatsZ-.185,leather);
+    back.rotation.x=-.17;
+    box(model,seatW*.61,.173,.145,x,seatBase+.643,seatsZ-.231,leather);
+    for(const bolsterSide of [-1,1]) {
+      box(model,.060,.072,.36,x+bolsterSide*seatW*.44,seatBase+.065,seatsZ+.03,leather);
+    }
+    for(let i=0;i<3;i++) box(model,.122,.010,.013,sign*width*.274,
+      dashTop-.049+i*.019,dashZ-.145,rubber);
+  }
+  const backRow=profile.body==='van'?seatsZ-.89:seatsZ-.75;
+  const rearSeats=profile.body==='van'?[[-seatX,.43],[seatX,.43]]:[[0,width*.73]];
+  for(const [x,w] of rearSeats) {
+    box(model,w,.148,.45,x,seatBase+.021,backRow,leather);
+    box(model,w,.49,.151,x,seatBase+.31,backRow-.17,leather).rotation.x=-.16;
+  }
+  for(const side of [-1,1]) {
+    box(model,.059,.037,.038,side*.053,seatBase+.201,seatsZ+.034,rubber);
+  }
+
+  const wheelZ=origin.z+.272;
+  const rimRadius=.155;
+  const wheelY=Math.min(origin.y-.35,dashTop-.13);
+  const wheel=new T.Mesh(new T.TorusGeometry(rimRadius,.018,10,46),rubber);
+  wheel.position.set(origin.x,wheelY,wheelZ);
+  wheel.rotation.x=-.18;
+  model.add(wheel);
+  box(model,.124,.091,.058,origin.x,wheelY,wheelZ,dashMaterial);
+  box(model,rimRadius*1.86,.027,.029,origin.x,wheelY-.009,wheelZ,dashMaterial);
+  box(model,.027,.119,.031,origin.x,wheelY-.068,wheelZ+.013,dashMaterial).rotation.x=-.18;
+  const clusterY=Math.min(dashTop-.045,wheelY+.18);
+  box(model,.254,.090,.071,origin.x,clusterY,dashZ-.123,dashMaterial);
+  for(const sign of [-1,1]) {
+    const gauge=new T.Mesh(new T.TorusGeometry(.031,.003,7,24),displayMaterial);
+    gauge.position.set(origin.x+sign*.064,clusterY,dashZ-.164);
+    model.add(gauge);
+    box(model,.004,.029,.004,gauge.position.x,clusterY+.003,gauge.position.z-.004,tailLamp).rotation.z=sign*.63;
+  }
+  if(roof-dashTop>.34) {
+    box(model,.185,.055,.026,0,roof-.105,cowl-.06,rubber);
+  }
+
+  const faceZ=origin.z-.075;
+  roundedPart(driverAvatar,driverClothes,origin.x,origin.y-.362,origin.z-.082,.42,.53,.263);
+  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.161,faceZ,.10,.162,.101);
+  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.026,faceZ,.172,.226,.184);
+  roundedPart(driverAvatar,hairs[2],origin.x,origin.y+.057,faceZ-.020,.175,.115,.183);
+  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.030,origin.z+.015,.035,.057,.039);
+  for(const sign of [-1,1]) {
+    roundedPart(driverAvatar,ink,origin.x+sign*.034,origin.y,origin.z,.020,.012,.010);
+    roundedPart(driverAvatar,skins[2],origin.x+sign*.091,origin.y-.022,faceZ,.036,.054,.043);
+    const shoulder=v(origin.x+sign*.173,origin.y-.245,origin.z-.071);
+    const elbow=v(origin.x+sign*.195,origin.y-.431,origin.z+.104);
+    const hand=v(origin.x+sign*.144,wheelY+.044,wheelZ-.016);
+    driverLimb(shoulder,elbow,driverClothes,.067);
+    driverLimb(elbow,hand,skins[2],.049);
+    roundedPart(driverAvatar,skins[2],hand.x,hand.y,hand.z,.079,.069,.058);
+    const hip=v(origin.x+sign*.105,seatBase+.067,seatsZ+.054);
+    const knee=v(origin.x+sign*.116,seatBase+.018,origin.z+.29);
+    driverLimb(hip,knee,denim,.074);
+    driverLimb(knee,v(knee.x,knee.y-.30,origin.z+.41),denim,.057);
+  }
+  const belt=box(driverAvatar,.036,.40,.012,origin.x-.012,origin.y-.348,origin.z+.050,rubber);
+  belt.rotation.z=.56;
+}
+function driverLimb(a,b,mat,radius) {
+  const length=b.clone().sub(a).length();
+  const mid=a.clone().lerp(b,.5);
+  const mesh=roundedPart(driverAvatar,mat,mid.x,mid.y,mid.z,radius*2,length+.056,radius*2);
+  mesh.quaternion.setFromUnitVectors(v(0,1,0),b.clone().sub(a).normalize());
+}
+
 function rebuild(reset, realign = true) {
   clear(model);
   clear(board);
   buildVehicle();
   drawWedge();
+  buildCabin();
+  syncView();
   const formatDistance=distance=>distance===Infinity?'over 29.5 ft':(distance/.3048).toFixed(1)+' ft';
   $('distance').textContent='Modeled reach straight ahead · ground '+formatDistance(blindDistance(0))+
     ' · 29 in target '+formatDistance(blindDistance(probe));
@@ -684,7 +793,7 @@ function pointerAim(x,y) {
 }
 function aim(point) {
   hovered=point;
-  carry.visible=Boolean(point && !tally && !driver && root.visible);
+  carry.visible=Boolean(point && !tally && !driver && !cabinView && root.visible);
   landing.visible=carry.visible;
   if(!carry.visible) return;
   const piece=current();
@@ -749,12 +858,12 @@ function refresh() {
   for(const id of ['score','xrScore']) $(id).value=count;
   for(const id of ['next','xrNext']) $(id).textContent=piece.name+' · '+poses[pose];
   const unplaced=mode!=='3d' && marks.length<2;
-  for(const button of document.querySelectorAll('[data-pack]')) button.disabled=unplaced || tally || driver;
+  for(const button of document.querySelectorAll('[data-pack]')) button.disabled=unplaced || tally || driver || cabinView;
   for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally;
   for(const button of document.querySelectorAll('[data-stance],[data-skip]')) button.disabled=tally;
   for(const id of ['tally','xrTally']) $(id).hidden=!tally;
-  board.visible=!driver;
-  if(driver || tally || unplaced) aim(null);
+  board.visible=!driver && !cabinView;
+  if(driver || cabinView || tally || unplaced) aim(null);
 }
 function resetGame() {
   parked=[];
@@ -777,7 +886,7 @@ function advance() {
   aim(hovered);
 }
 function place(x,z) {
-  if(tally || driver || (mode!=='3d' && marks.length<2)) return;
+  if(tally || driver || cabinView || (mode!=='3d' && marks.length<2)) return;
   const piece=current();
   const target=targetAt(x,z,piece);
   if(!candidate(target,piece)) {
@@ -822,17 +931,34 @@ function setView() {
   if(driver) {
     camera.position.copy(eye());
     camera.lookAt(sizes.offset,sizes.hood*.76,5);
+  } else if(cabinView) {
+    camera.position.set(-2.1,3.5,-.45);
+    camera.lookAt(0,1.15,-sizes.setback-.38);
   } else {
     const distance = 6.5 * Math.max(1, .85 / camera.aspect);
     camera.position.set(distance*Math.sin(azimuth)*Math.cos(altitude),distance*Math.sin(altitude),distance*Math.cos(azimuth)*Math.cos(altitude));
     camera.lookAt(0,.42,.35);
   }
-  glass.visible = !driver;
+  syncView();
   camera.updateMatrixWorld();
 }
+function syncView() {
+  model.visible=floor.visible=mode==='3d';
+  driverAvatar.visible=mode==='3d' && !driver;
+  glass.visible=!driver;
+  for(const mesh of model.children) if(mesh.userData.cabinShell) mesh.visible=!cabinView;
+  $('cabin').setAttribute('aria-pressed',String(cabinView));
+  $('driver').setAttribute('aria-pressed',String(driver));
+}
+$('cabin').onclick=()=>{
+  cabinView=!cabinView;
+  driver=false;
+  setView();
+  refresh();
+};
 $('driver').onclick = () => {
   driver = !driver;
-  $('driver').setAttribute('aria-pressed',String(driver));
+  cabinView=false;
   setView();
   refresh();
 };
@@ -849,7 +975,7 @@ canvas.oncontextmenu=e=>{
   aim(pointerAim(e.clientX,e.clientY));
 };
 canvas.onpointerdown=e=>{
-  if(!e.isPrimary || e.button!==0) return;
+  if(!e.isPrimary || e.button!==0 || cabinView) return;
   pointerRay(e.clientX,e.clientY);
   const piece=marks.length===2 || mode==='3d' ? pickedKid() : null;
   const grip=groundPoint(e.clientX,e.clientY);
@@ -905,14 +1031,15 @@ function restartAlignment() {
 }
 function setMode(next) {
   mode = next;
-  model.visible = floor.visible = mode==='3d';
   aim(null);
   root.position.set(0,0,0);
   root.rotation.set(0,0,0);
   root.scale.setScalar(1);
   root.visible = true;
   driver = false;
-  $('driver').setAttribute('aria-pressed','false');
+  cabinView=false;
+  syncView();
+  $('cabin').disabled=mode!=='3d';
   $('driver').disabled = mode!=='3d';
   $('placement').hidden = true;
   $('cross').hidden = true;

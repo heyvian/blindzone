@@ -2,7 +2,7 @@
 // Hood, driver, and shape details are estimates unless individually field-measured.
 export const vehicles = [
   ["2023 Chevrolet Suburban",225.7,81.1,75.7,134.1,39,51,55,70,66,84,33,19,0.13,"suv",5858414,null,"https://www.gmenvolve.com/content/dam/gmenvolve/na/us/english/index/guides/02-pdfs/2023MY-GM-Fleet-Guide-US-iPDF.pdf"],
-  ["2016 Cadillac Escalade",203.9,80.5,74.4,116,39,55,57,70,66,83,33,19,0.17,"suv",5794432,122,"https://www.cadillac.com/content/dam/cadillac/na/us/english/index/downloads/vehiclebrochures/brochures/2016/2016-cadillac-escalade-brochure.pdf"],
+  ["2016 Cadillac Escalade",203.9,80.5,74.4,116,39,50,52,70,66,83,33,19,0.17,"suv",5794432,122,"https://www.cadillac.com/content/dam/cadillac/na/us/english/index/downloads/vehiclebrochures/brochures/2016/2016-cadillac-escalade-brochure.pdf"],
   ["2019 Ford F-150 SuperCrew",231.9,79.9,77.2,145,37.8,53,56,70,68,86,32,18,0.53,"pickup",11093817,115,"https://media.ford.com/content/dam/fordmedia/North%20America/US/product/2019/f-150/2019-F-150.pdf"],
   ["2019 Ford Explorer",198.7,78.9,70,112.8,39,44,48,69,56,77,30,18,0.15,"suv",2909574,101,"https://media.ford.com/content/dam/fordmedia/North%20America/US/product/2019/explorer/2019-explorer.pdf"],
   ["2016 Jeep Renegade",166.6,74.2,66.5,101.2,32,40,43,64,48,62,28,17,0.1,"suv",13865792,85,"https://www.jeep.com/assets/pdf/2016_Jeep_Renegade_eBrochure.pdf"],
