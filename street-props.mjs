@@ -11,6 +11,57 @@ function surface(hex){
   if(!surfaces.has(hex))surfaces.set(hex,new T.MeshStandardMaterial({color:hex,roughness:.87}));
   return surfaces.get(hex);
 }
+let warningInk;
+function warningSign(){
+  if(!warningInk){
+    const canvas=document.createElement('canvas');
+    canvas.width=256;canvas.height=320;
+    const context=canvas.getContext('2d');
+    context.fillStyle='#f7d75c';context.fillRect(0,0,256,320);
+    context.strokeStyle='#283026';context.lineWidth=12;context.strokeRect(8,8,240,304);
+    context.textAlign='center';context.fillStyle='#252b24';context.font='bold 64px sans-serif';
+    context.fillText('SLOW',128,93);
+    context.fillRect(32,118,192,6);
+    context.font='bold 38px sans-serif';
+    context.fillText('CHILDREN',128,189,203);context.fillText('AT PLAY',128,241);
+    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+    warningInk=new T.MeshBasicMaterial({map});
+  }
+  const sign=new T.Group();
+  sign.name='Children at play sign';
+  for(const side of [-1,1]){
+    const frame=new T.Mesh(new T.BoxGeometry(.54,.81,.044),surface(0xdeaa34));
+    frame.position.set(0,.40,side*.085);frame.rotation.x=side*.21;sign.add(frame);
+    const face=new T.Mesh(new T.PlaneGeometry(.51,.72),warningInk);
+    face.rotation.y=side===1?0:Math.PI;
+    face.position.z=side*.024;frame.add(face);
+  }
+  return sign;
+}
+function wheelieBin(){
+  const group=new T.Group();group.name='Curbside rubbish bin';
+  const body=new T.Mesh(new T.CylinderGeometry(.27,.21,.69,4),surface(0x326857));
+  body.rotation.y=Math.PI/4;body.position.y=.40;group.add(body);
+  const lid=new T.Mesh(new T.BoxGeometry(.43,.07,.45),surface(0x28332b));
+  lid.position.y=.774;group.add(lid);
+  for(const x of [-.19,.19]){
+    const wheel=new T.Mesh(new T.CylinderGeometry(.09,.09,.05,12),surface(0x262c2a));
+    wheel.rotation.z=Math.PI/2;wheel.position.set(x,.09,-.14);group.add(wheel);
+  }
+  return group;
+}
+export function makeDepartureProps(route,curbZ){
+  const items=[];
+  for(let time=0;time<route.completeAt&&items.length<2;time+=.02){
+    const car=route.at(time),last=items.at(-1);
+    if(car.z<curbZ+.03||car.z>curbZ+.65||(last&&time<last.time+.13))continue;
+    const group=last?wheelieBin():warningSign();
+    const x=car.x,z=curbZ+.21;
+    group.position.set(x,0,z);
+    items.push({group,x,z,time,struck:false});
+  }
+  return items;
+}
 function animal(kind,variant){
   const cat=kind==='cat';
   const palettes=cat?[[0xb6815a,0xa0613f,0xf1dac0],[0x68787a,0x4d5a5d,0xddddd1]]:

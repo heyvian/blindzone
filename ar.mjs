@@ -11,9 +11,9 @@ import {bodyPart,faceFeatures,hairLocks,support as shapeSupport,contours as body
 import {makePlacementEffects,makeYardDressing} from './play-effects.mjs';
 import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {floorGrip,heldGrip,playStep,reachBudget,twoHands} from './play-choreography.mjs';
-import {makeStreetProps} from './street-props.mjs';
+import {makeDepartureProps,makeStreetProps} from './street-props.mjs';
 import {createDeparture} from './departure.mjs';
-import {directions,puzzles,phoneCall,reactionLabels,reactionProps,reactionReach,traceReaction} from './visibility-puzzle.mjs';
+import {directions,directionAt,puzzles,phoneCall,reactionFailure,reactionLabels,reactionProps,reactionReach,traceReaction} from './visibility-puzzle.mjs';
 import {createChainVisuals} from './chain-visuals.mjs';
 import {createPuzzleActivity} from './puzzle-activity.mjs';
 import {createPuzzleFullscreen} from './puzzle-fullscreen.mjs';
@@ -47,7 +47,7 @@ const eyeAdjustment={easy:-2.5,medium:0,hard:2.5};
 const driverPitch=T.MathUtils.degToRad(-12);
 const driverVerticalFov=70,driverHorizontalFov=100;
 let baselineEye=0;
-let parked = [], nextPerson, queue = [], pose = 0, facing = 0, tally = false, driver = false;
+let parked = [], nextPerson, pose = 0, facing = 0, tally = false, driver = false;
 let crowdSeed=0, layoutSeed=0, nextInCrowd;
 let roundStarted=false, reviewVisible=false;
 let azimuth = .66, altitude = .42, mode = '3d', stream, marks = [], session, hitSource, hit;
@@ -92,6 +92,7 @@ let renderer;
 try {
   renderer = new T.WebGLRenderer({alpha:true,antialias:true});
 } catch {
+  $('play').removeAttribute('data-home');
   $('status').textContent = 'This browser could not start 3D. Try a browser with WebGL support.';
   throw new Error('WebGL unavailable');
 }
@@ -123,6 +124,7 @@ const wedgeSurface=new T.MeshBasicMaterial({color:0xb7efab,transparent:true,opac
 const wedgeEdge=new T.LineBasicMaterial({color:0xc9f6ba,transparent:true,opacity:.51,depthWrite:false});
 const sphere=new T.SphereGeometry(1,14,10);
 const skins=[0xf2bd98,0xd99b72,0xb97c57,0x976040,0x79462b,0x58331f].map(c=>material(c));
+const namedSkins=new Map(Object.values(namedCast).map(({look})=>[look.skinColor,material(look.skinColor)]));
 const hairs=[0xa27442,0x5b3c23,0x372721,0x27201d,0x282222,0x1c1919].map(c=>material(c));
 const shirts=[0xff7965,0x6dbbde,0xe3ad4e,0x9f81d7,0x509b78,0xd871a2,0xd7e8dd].map(c=>material(c));
 const denim=material(0x395570),shoe=material(0xe4e3da),ink=material(0x28232a);
@@ -152,15 +154,25 @@ function eye() { return v(sizes.offset,sizes.eyeHeight,-sizes.setback); }
 
 
 function footprint(piece,turn=0) {
+  if(!directions[turn]){
+    const {left,right,near,far}=pieceEnvelope(piece,turn);
+    return [Math.max(-left,right),Math.max(-near,far)];
+  }
   return turn%2 ? [piece.depth,piece.radius] : [piece.radius,piece.depth];
+}
+function pieceEnvelope(piece,turn){
+  if(piece.envelopes[turn])return piece.envelopes[turn];
+  const parts=solidParts(flatTarget(0,0,turn),piece);
+  return piece.envelopes[turn]={left:Math.min(...parts.map(p=>p.x-p.w)),right:Math.max(...parts.map(p=>p.x+p.w)),
+    near:Math.min(...parts.map(p=>p.z-p.d)),far:Math.max(...parts.map(p=>p.z+p.d))};
 }
 // Test the entire posed body, including hair, against the wedge. The stored
 // support values make this affordable for repeated move and combo searches.
 function fits(target,piece) {
   const {x,z,base,turn=0}=target;
-  const hull=piece.envelopes[turn];
+  const hull=pieceEnvelope(piece,turn);
   if(hull.slope!==forwardSlope){
-    const sin=[0,1,0,-1][turn],cos=[1,0,-1,0][turn];
+    const [sin,cos]=directionAt(turn);
     hull.slope=forwardSlope;hull.ceiling=-Infinity;
     for(const p of piece.bounds){
       const depth=-sin*p.x+cos*p.z;
@@ -173,11 +185,17 @@ function fits(target,piece) {
 }
 function solidParts(target,piece) {
   const turn=target.turn??0;
-  const cos=[1,0,-1,0][turn],sin=[0,1,0,-1][turn];
-  return piece.bounds.map(part=>({
-    x:target.x+cos*part.x+sin*part.z,y:target.base+part.y,z:target.z-sin*part.x+cos*part.z,
-    w:turn%2?part.d:part.w,h:part.h,d:turn%2?part.w:part.d,index:part.index
-  }));
+  const [sin,cos]=directionAt(turn);
+  return piece.bounds.map(part=>{
+    let w=turn%2?part.d:part.w,d=turn%2?part.w:part.d;
+    if(!directions[turn]){
+      const across=part.axes.map(a=>cos*a.x+sin*a.z),along=part.axes.map(a=>-sin*a.x+cos*a.z);
+      w=Math.max(shapeSupport(part.kind,...across),shapeSupport(part.kind,...across.map(value=>-value)));
+      d=Math.max(shapeSupport(part.kind,...along),shapeSupport(part.kind,...along.map(value=>-value)));
+    }
+    return {x:target.x+cos*part.x+sin*part.z,y:target.base+part.y,z:target.z-sin*part.x+cos*part.z,
+      w,h:part.h,d,index:part.index};
+  });
 }
 function free(target,piece,ignore) {
   const [width,depth]=footprint(piece,target.turn);
@@ -207,13 +225,13 @@ function flatTarget(x,z,turn=0) {
 }
 function atJoint(actor,point){
   const {piece,target}=actor,turn=target.turn??0;
-  const c=[1,0,-1,0][turn],s=[0,1,0,-1][turn];
+  const [s,c]=directionAt(turn);
   const x=point.x*piece.scale,z=(point.z-piece.center)*piece.scale;
   return v(target.x+c*x+s*z,target.base+(point.y-piece.bottom)*piece.scale,target.z-s*x+c*z);
 }
 function jointAt(actor,world){
   const {piece,target}=actor,turn=target.turn??0;
-  const c=[1,0,-1,0][turn],s=[0,1,0,-1][turn],x=world.x-target.x,z=world.z-target.z;
+  const [s,c]=directionAt(turn),x=world.x-target.x,z=world.z-target.z;
   return v((c*x-s*z)/piece.scale,(world.y-target.base)/piece.scale+piece.bottom,(s*x+c*z)/piece.scale+piece.center);
 }
 function toyPoint(actor){
@@ -906,7 +924,8 @@ function buildChild(person,pose,role) {
     const direction=b.clone().sub(a).normalize();
     components.push({material,point:a.clone().lerp(b,.5),half,direction,kind,...opts});
   }
-  const skin=skins[person.palette], hair=hairs[person.hairColor??person.palette], shirt=shirts[person.shirt];
+  const skin=namedSkins.get(person.skinColor)??skins[person.palette];
+  const hair=hairs[person.hairColor??person.palette], shirt=shirts[person.shirt];
   const pants=denim;
   const hip=v();
   const shoulder=extend(hip,tall*.276,config.back);
@@ -1061,7 +1080,7 @@ function buildChild(person,pose,role) {
     depth:Math.max(-envelopes[0].near,envelopes[0].far),radius:Math.max(-envelopes[0].left,envelopes[0].right),
     head,headRadius,headPitch,headYaw,components,bottom,
     center,scale,toyX,toyZ,propScale,propHeight:propSizes[prop][1]*propScale,
-    shoulder,wrists,arms,bodyWidth:w,bounds,envelopes};
+    shoulder,wrists,arms,bodyWidth:w,bounds,envelopes,skin};
 }
 function makeKid(piece,expression='neutral') {
   const group=new T.Group();
@@ -1087,7 +1106,7 @@ function makeKid(piece,expression='neutral') {
   rig.add(face);
   group.userData.speechMouth=face;
   const eyes=faceFeatures(face,{r:piece.headRadius,style:piece.hairStyle,eyeColor:piece.eyeColor,
-    skin:skins[piece.palette],hair:hairs[piece.hairColor??piece.palette],expression,
+    skin:piece.skin,hair:hairs[piece.hairColor??piece.palette],expression,
     glasses:piece.glasses,features:piece.features,type:piece.type,character:piece.character});
   group.userData.eyes=eyes;
   eyes.userData.channel='eyes';
@@ -1182,64 +1201,6 @@ function seededRandom(seed){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     return seed/4294967296;
   };
-}
-function dealChild() {
-  while(queue.length<4)queue.push(nextInCrowd());
-  return queue.shift();
-}
-const queueCards=new WeakMap();
-let shownQueue=[];
-function showQueue() {
-  $('queuePanel').hidden=$('xrQueue').hidden=tally||Boolean(puzzle);
-  if(tally||puzzle)return;
-  if(queue.length===shownQueue.length&&queue.every((child,index)=>child===shownQueue[index]))return;
-  const line=$('queue'),old=new Map([...line.children].map(card=>[card,card.getBoundingClientRect().left]));
-  const cards=queue.map(child=>{
-    if(queueCards.has(child))return queueCards.get(child);
-    const item=document.createElement('li');
-    const order=document.createElement('span');
-    const portrait=document.createElement('span');
-    const name=document.createElement('span');
-    const age=document.createElement('span');
-    const years=types[child.type].age;
-    order.className='queue-order';
-    order.setAttribute('aria-hidden','true');
-    portrait.className='queue-portrait';
-    portrait.setAttribute('aria-hidden','true');
-    for(const [key,material] of [
-      ['shirt',shirts[child.shirt]],['skin',skins[child.palette]],['hair',hairs[child.hairColor]]
-    ])portrait.style.setProperty('--'+key,'#'+material.color.getHexString());
-    portrait.dataset.hair=child.hairStyle;
-    name.className='queue-name';
-    name.textContent=child.nickname;
-    age.className='queue-age';
-    age.textContent=years;
-    age.setAttribute('aria-label',years+' years old');
-    age.title=years+' years old';
-    item.append(order,portrait,name,age);
-    queueCards.set(child,item);
-    return item;
-  });
-  cards.forEach((card,index)=>{
-    const child=queue[index];
-    card.firstElementChild.textContent=['Next','2nd','3rd'][index];
-    card.setAttribute('aria-label',['Next','Second','Third'][index]+', '+child.nickname+', '+types[child.type].age+' years old');
-    card.getAnimations?.().forEach(animation=>animation.cancel());
-  });
-  line.replaceChildren(...cards);
-  // The stack belongs to the third slot. Its top card slides away while the
-  // newly revealed card advances from one layer back.
-  if(!reducedMotion.matches&&cards.some(card=>old.has(card)))for(const card of cards){
-    const previous=old.get(card);
-    const offset=previous===undefined?5:previous-card.getBoundingClientRect().left;
-    if(Math.abs(offset)<1)continue;
-    card.animate?.([
-      {transform:`translateX(${offset}px)`},
-      {transform:'translateX(0)'}
-    ],{duration:255,easing:'cubic-bezier(.22,.73,.26,1)'});
-  }
-  shownQueue=queue.slice();
-  $('xrQueue').textContent='Next up · '+queue.map(child=>child.nickname+' ('+types[child.type].age+')').join(', ');
 }
 function roundedPart(group,mat,x,y,z,w,h,d) {
   const mesh=new T.Mesh(sphere,mat);
@@ -1641,7 +1602,6 @@ let puzzle=null;
 let packingPreset;
 let suburbanIntroduced=false,explorerUnlocked=false,bossUnlocked=false;
 const puzzleAim=new T.ArrowHelper(v(0,0,1),v(),1,0x8bdcff,.17,.12);
-const puzzleDirections=[...$('puzzleFacing').querySelectorAll('button')];
 const chainVisuals=createChainVisuals(root);
 const puzzleActivity=createPuzzleActivity();
 root.add(puzzleAim);
@@ -1649,13 +1609,13 @@ puzzleAim.visible=false;
 for(const [index,level] of puzzles.entries())$('puzzleLevel').add(new Option(level.name,index));
 
 function puzzleFit(piece,target,others,hidden=true){
-  const h=piece.envelopes[target.turn];
+  const h=pieceEnvelope(piece,target.turn);
   if(target.x+h.left< -sizes.width/2||target.x+h.right>sizes.width/2||
     target.z+h.near<0||target.z+h.far>displayDepth||(hidden&&!fits(target,piece)))return false;
   let parts;
   return others.every(other=>{
     if(other===piece)return true;
-    const o=other.envelopes[other.turn];
+    const o=pieceEnvelope(other,other.turn);
     if(target.x+h.right<=other.x+o.left||target.x+h.left>=other.x+o.right||
       target.z+h.far<=other.z+o.near||target.z+h.near>=other.z+o.far)return true;
     return !collides(parts??=solidParts(target,piece),other.parts);
@@ -1674,6 +1634,12 @@ function* puzzleTargets(piece){
       for(let col=0;col<=columns;col++)yield flatTarget(left+(right-left)*col/columns,z,turn);
     }
   }
+}
+function puzzleFinishPose(piece,level,others){
+  const standing=child(piece,0),rise=level.actors.at(-1).jump??0;
+  const target={...piece,base:piece.base+rise};
+  if(!puzzleFit(standing,piece,others,false)||fits(target,standing)||(rise&&!fits(piece,standing)))return null;
+  return {standing,target,rise};
 }
 function makePuzzleLayout(level,index){
   const rng=seededRandom(184+index*23);
@@ -1709,10 +1675,11 @@ function makePuzzleLayout(level,index){
     planned.push({...placedChild(piece,initial),puzzleKind:kind,puzzleInput:accepts});
     solution.push({...placedChild(piece,goal),puzzleKind:kind,puzzleInput:accepts});
   }
-  const last=solution[level.actors.length-1],upright=child(last,0);
-  if(traceReaction(solution).outcome!=='stand'||fits(last,upright)||
-    !puzzleFit(upright,last,solution.filter(actor=>actor!==last),false))return null;
-  const reserved=[...planned,...solution,placedChild(upright,last)];
+  const last=solution[level.actors.length-1];
+  const finish=puzzleFinishPose(last,level,solution.filter(actor=>actor!==last));
+  if(traceReaction(solution).outcome!=='stand'||!finish)return null;
+  const reserved=[...planned,...solution,placedChild(finish.standing,last)];
+  if(finish.rise)reserved.push(placedChild(finish.standing,finish.target));
   // Keep every turn in the paths the player can discover before filling gaps.
   function reserveTurns(board,index,goal){
     for(let attempt=0;board[index].turn!==goal;attempt++){
@@ -1782,19 +1749,21 @@ function makePuzzleLayout(level,index){
   return planned;
 }
 function setPuzzleControls(active){
-  for(const id of ['puzzleHeader','puzzleControls'])$(id).hidden=!active;
-  for(const id of ['packingControls','vehicleSetup','bestScore'])$(id).hidden=active;
+  for(const id of ['puzzleLevel','puzzleHeader','puzzleControls'])$(id).hidden=!active;
+  for(const id of ['sceneVehicle','packingControls','vehicleSetup','bestScore'])$(id).hidden=active;
   puzzleFullscreen.setAvailable(active);
   if(active)renderer.domElement.setAttribute('aria-describedby','puzzleRotateInstruction');
   else renderer.domElement.removeAttribute('aria-describedby');
   stage.closest('.layout').toggleAttribute('data-puzzle',active);
   if(!active){
     $('puzzleEndpoints').hidden=true;
+    $('puzzleGuide').hidden=true;
     $('puzzleFacing').hidden=true;
     $('puzzleDriverSpeech').hidden=true;
   }
 }
 function startPuzzle(index){
+  $('puzzleReview').close();
   placementEffects.stopPhone();
   clearPuzzleReaction();
   puzzleYard.reset({compact:index<2});
@@ -1819,42 +1788,46 @@ function startPuzzle(index){
   const showPatience=index===0||(index===2&&!suburbanIntroduced);
   if(index===2)suburbanIntroduced=true;
   const boardEnd=Math.max(...parked.map(piece=>piece.z+piece.envelopes[piece.turn].far));
+  const boardHeight=Math.max(...parked.map(piece=>piece.height))+.12;
+  const vehicleBounds=new T.Box3().setFromObject(coachwork,true);
+  if(index!==3)vehicleBounds.min.z=Math.max(vehicleBounds.min.z,driverHead.position.z-.55);
   const startIndex=level.actors.findIndex(actor=>actor.kind==='water');
   const goalIndex=level.actors.findIndex(actor=>actor.kind==='stand');
   const finish=level.actors[goalIndex];
   const now=performance.now();
-  puzzle={index,level,boardEnd,startIndex,goalIndex,selected:startIndex,moved:false,phase:'setup',deadline:now+level.seconds*1000,
+  puzzle={index,level,boardEnd,boardHeight,vehicleBounds,startIndex,goalIndex,selected:startIndex,moved:false,
+    phase:'setup',deadline:index===0?Infinity:now+level.seconds*1000,
     call:phoneCall(),beat:-1,trail:previousTrail,active:new Set(),keys:[],discovered:new Set(),
     toyCount:level.actors.length+(level.decoys?.length??0)-1};
-  if(index===3)puzzle.vehicleBounds=new T.Box3().setFromObject(coachwork,true);
   setPuzzleControls(true);
   $('puzzlePatience').hidden=!showPatience;
   $('puzzleLevel').value=index;
+  $('puzzleCall').open=false;
   $('puzzleGoal').textContent=`Get ${finish.name} to ${finish.goal}.`;
   $('puzzleStartName').textContent=parked[startIndex].nickname;
   $('puzzleGoalName').textContent=finish.name;
-  $('puzzleStartPin').setAttribute('aria-label',`Start. Rotate ${parked[startIndex].nickname}.`);
-  $('puzzleGoalPin').setAttribute('aria-label',`Goal. Rotate ${finish.name}.`);
+  $('puzzleStartPin').setAttribute('aria-label',`Start. Select ${parked[startIndex].nickname}.`);
+  $('puzzleGoalPin').setAttribute('aria-label',`Goal. Select ${finish.name}.`);
   updatePuzzleYardProgress();
-  $('puzzleCast').replaceChildren(...parked.map((piece,i)=>{
-    const button=document.createElement('button');
-    if(i===startIndex)button.dataset.endpoint='start';
-    if(i===goalIndex)button.dataset.endpoint='goal';
-    const label=piece.nickname+' · '+(namedCast[piece.character]?.action??reactionLabels[piece.puzzleKind]??'playing');
-    button.textContent=i===startIndex?'Start · '+label:i===goalIndex?'Goal · '+piece.nickname:label;
-    button.title='Rotate '+piece.nickname+' to face a new direction';
-    button.onclick=()=>rotatePuzzleChild(i);
-    return button;
-  }));
-  azimuth=index===3?Math.min(.82,.49*camera.aspect):0;altitude=.97;
+  const cast=parked.map((piece,i)=>({piece,i})).filter(({i})=>i!==startIndex&&i!==goalIndex)
+    .sort((a,b)=>a.piece.nickname.localeCompare(b.piece.nickname));
+  const featured=document.createElement('optgroup'),others=document.createElement('optgroup');
+  featured.label='Recurring kids';others.label='Other kids';
+  for(const {piece,i} of cast){
+    const action=namedCast[piece.character]?.action??(piece.puzzleKind==='play'?'':reactionLabels[piece.puzzleKind]);
+    (piece.character?featured:others).append(new Option(piece.nickname+(action?' · '+action:''),i));
+  }
+  $('puzzleCast').replaceChildren(new Option('Start · '+parked[startIndex].nickname,startIndex),
+    new Option('Goal · '+finish.name,goalIndex),featured,others);
+  azimuth=Math.min(.86,.45*camera.aspect);altitude=.97;
   recomputePuzzlePath(now);
   refresh();setView();
   updatePuzzleCall(0);
   if(!stage.hasAttribute('data-immersive'))stage.scrollIntoView({block:'start'});
-  $('puzzleCast').scrollLeft=0;
-  $('puzzleCast').children[startIndex].focus({preventScroll:true});
+  renderer.domElement.focus({preventScroll:true});
 }
 function leavePuzzle(){
+  $('puzzleReview').close();
   placementEffects.stopPhone();
   clearPuzzleReaction();
   puzzleActivity.clear();
@@ -1898,9 +1871,7 @@ function updatePuzzleEndpointPins(){
 function updatePuzzleYardProgress(){
   const count=puzzle.discovered.size;
   const full=count===puzzle.toyCount&&puzzle.phase==='seen';
-  const hint=puzzle.phase==='setup'
-    ?puzzle.level.decoys?.length?' · Try side reactions for a bonus star.':' · A bonus star for finding every reaction.'
-    :'';
+  const hint=puzzle.phase==='setup'?' · Fill the yard for a star.':'';
   $('puzzleYardProgress').textContent=`Yard toys ${count}/${puzzle.toyCount}`+hint;
   $('puzzleYardStar').hidden=!full;
 }
@@ -1916,14 +1887,15 @@ function discoverPuzzleToys(indices,inputProp){
 }
 function updatePuzzleCall(progress){
   if(!$('puzzlePatience').hidden)$('patience').value=1-T.MathUtils.clamp(progress,0,1);
-  const beat=progress<.32?0:progress<.62?1:progress<.92?2:3;
+  const beat=Math.min(puzzle.call.length-1,Math.floor(Math.max(0,progress)*puzzle.call.length));
   if(beat===puzzle.beat)return;
   puzzle.beat=beat;
+  puzzle.urgency=Math.floor(4*beat/puzzle.call.length);
   const [caller,reply]=puzzle.call[beat];
-  placementEffects.phone(beat,caller.length+reply.length);
+  placementEffects.phone(puzzle.urgency,caller.length+reply.length);
   $('puzzleCaller').textContent='Phone · “'+caller+'”';
   setPuzzleDriverLine(reply);
-  $('puzzlePressure').toggleAttribute('data-urgent',beat>=2);
+  $('puzzlePressure').toggleAttribute('data-urgent',puzzle.urgency>=2);
 }
 function setPuzzleDriverLine(line){
   const quote='“'+line+'”';
@@ -1935,21 +1907,52 @@ function nextPuzzleLevel(){
   if(puzzle.phase==='left'&&puzzle.index===2)return 1;
   return null;
 }
+function advancePuzzle(){
+  const next=nextPuzzleLevel();
+  if(next!==null)startPuzzle(next);
+}
+function showPuzzleReview(){
+  const won=puzzle.phase==='seen';
+  const name=parked[puzzle.goalIndex].nickname;
+  $('puzzleReviewTitle').textContent=won?(puzzle.index===3?'Final boss cleared':'Level complete'):'The driver left';
+  $('puzzleReviewDescription').textContent=won?`${name} got the driver’s attention.`:
+    `${name} was still out of view when the driver pulled away.`;
+  const count=puzzle.discovered.size;
+  $('puzzleReviewYard').textContent=(won&&count===puzzle.toyCount?'★ Yard full · ':'')+`Yard toys ${count}/${puzzle.toyCount}`;
+  const next=nextPuzzleLevel(),nextButton=$('puzzleReviewNext'),retry=$('puzzleReviewRetry');
+  nextButton.hidden=next===null;
+  if(next!==null)nextButton.textContent=won?'Next level · '+puzzles[next].name.split(' · ')[1]:'Try the Explorer';
+  const advance=won&&next!==null;
+  nextButton.classList.toggle('primary',advance);
+  retry.classList.toggle('primary',!advance);
+  $('puzzleReview').showModal();
+  (advance?nextButton:retry).focus();
+}
+function dismissPuzzleReview(){
+  $('puzzleReview').close();
+  $('puzzleResult').focus({preventScroll:true});
+}
 function showPuzzleCharacter(piece,line){
   const profile=namedCast[piece.character],caption=$('puzzleCharacter');
   caption.hidden=!profile;
-  if(profile)caption.textContent=`${piece.nickname} · “${line??profile.lines[piece.turn%profile.lines.length]}”`;
-}
-function updatePuzzleDirectionArrows(){
-  if($('puzzleFacing').hidden)return;
-  const {x,z,height}=parked[puzzle.selected];
-  const origin=v(x,height+.08,z).project(camera);
-  for(const button of puzzleDirections){
-    const [dx,dz]=directions[Number(button.dataset.facing)];
-    const aim=v(x+dx,height+.08,z+dz).project(camera);
-    const angle=Math.atan2((aim.x-origin.x)*camera.aspect,aim.y-origin.y);
-    button.firstElementChild.style.transform=`rotate(${angle}rad)`;
+  if(profile){
+    const portrait=`./cast/${piece.character}.webp`;
+    if($('puzzlePortrait').getAttribute('src')!==portrait)$('puzzlePortrait').src=portrait;
+    $('puzzleCharacterName').textContent=`${piece.nickname} · ${profile.action}`;
+    $('puzzleCharacterLine').textContent=`“${line??profile.lines[Math.floor(piece.turn)%profile.lines.length]}”`;
   }
+}
+function turnToward(piece,target){
+  return (Math.atan2(target.x-piece.x,target.z-piece.z)/(Math.PI/2)+4)%4;
+}
+function updatePuzzleTargets(piece){
+  const aim=$('puzzleTarget');
+  const reach=reactionReach(piece.puzzleKind);
+  const nearby=parked.map((child,index)=>({child,index,distance:Math.hypot(child.x-piece.x,child.z-piece.z)}))
+    .filter(({child,distance})=>child!==piece&&distance<reach).sort((a,b)=>a.distance-b.distance);
+  aim.replaceChildren(new Option('Aim at a nearby kid',''),...nearby.map(({child,index})=>new Option('Aim at '+child.nickname,index)));
+  aim.value=piece.aimedAt??'';
+  aim.disabled=!nearby.length;
 }
 function updatePuzzleControls(){
   const editable=puzzle.phase==='setup'&&!driver;
@@ -1964,51 +1967,60 @@ function updatePuzzleControls(){
   $('puzzleNext').hidden=revealing||next===null;
   if(next!==null)$('puzzleNext').textContent=['','Try the Explorer','Try the Suburban','Face the lifted Super Duty'][next];
   $('driver').disabled=puzzle.phase==='left'||revealing;
-  for(const [i,button] of [...$('puzzleCast').children].entries()){
-    button.setAttribute('aria-pressed',String(i===puzzle.selected));
-    button.toggleAttribute('data-live',puzzle.active.has(i));
-    button.disabled=!editable;
-  }
+  const result=$('puzzleResult');
+  result.hidden=puzzle.phase==='setup'||revealing;
+  if(!result.hidden)result.textContent=puzzle.phase==='seen'?'The driver stopped':'The driver left';
+  $('puzzleRetry').classList.toggle('primary',!result.hidden&&next===null);
   const piece=parked[puzzle.selected];
   showPuzzleCharacter(piece);
+  $('puzzleGuide').hidden=!editable;
   $('puzzleFacing').hidden=!editable;
   puzzleAim.visible=editable;
   if(editable){
-    $('puzzleSelectedChild').textContent=piece.nickname;
-    for(const button of puzzleDirections){
-      const turn=Number(button.dataset.facing),current=turn===piece.turn;
-      button.setAttribute('aria-pressed',String(current));
-      button.disabled=!current&&!puzzleFit(piece,flatTarget(piece.x,piece.z,turn),parked);
-    }
-    updatePuzzleDirectionArrows();
-    const [x,z]=directions[piece.turn];
+    const cast=$('puzzleCast');
+    cast.value=puzzle.selected;
+    cast.toggleAttribute('data-live',puzzle.active.has(puzzle.selected));
+    updatePuzzleTargets(piece);
+    const [x,z]=directionAt(piece.aim??piece.turn);
     const relay=Object.hasOwn(reactionProps,piece.puzzleKind);
     puzzleAim.position.set(piece.x,piece.height+.08,piece.z);
     puzzleAim.setDirection(v(x,0,z));
     puzzleAim.setLength(relay?reactionReach(piece.puzzleKind):.40,.21,.14);
   }
 }
-function rotatePuzzleChild(index=puzzle?.selected,facing){
-  if(!puzzle||puzzle.phase!=='setup'||driver||performance.now()>=puzzle.deadline||!parked[index])return;
+function puzzleIsEditable(time){
+  return puzzle?.phase==='setup'&&!driver&&time<puzzle.deadline;
+}
+function selectPuzzleChild(index){
+  const time=performance.now();
+  if(!puzzleIsEditable(time)||!parked[index])return;
   puzzle.selected=index;
-  const piece=parked[index];
-  if(facing===piece.turn)return;
-  if(piece.character==='odin')placementEffects.reaction('story',.85);
-  const turns=facing===undefined?[1,2,3].map(amount=>(piece.turn+amount)%4):[facing];
-  for(const turn of turns){
-    const target=flatTarget(piece.x,piece.z,turn);
-    if(!puzzleFit(piece,target,parked))continue;
+  updatePuzzleControls();
+  followPuzzleChild(time);
+}
+function aimPuzzleChild(index){
+  const time=performance.now();
+  if(!puzzleIsEditable(time)||!parked[index])return;
+  const piece=parked[puzzle.selected],recipient=parked[index];
+  if(piece===recipient||Math.hypot(recipient.x-piece.x,recipient.z-piece.z)>=reactionReach(piece.puzzleKind))return;
+  const turn=turnToward(piece,recipient),target=flatTarget(piece.x,piece.z,turn);
+  // A kid with room to pivot turns their whole body. In a tight spot, the
+  // reaction turns with their head and toy while their feet stay put.
+  if(puzzleFit(piece,target,parked)){
     Object.assign(piece,placedChild(piece,target));
     piece.group.rotation.y=piece.turn*Math.PI/2;
-    puzzle.moved=true;
-    updateActivityClearance();
-    recomputePuzzlePath(performance.now());
-    updatePuzzleControls();
-    updatePuzzleEndpointPins();
-    return;
-  }
+    puzzle.boardEnd=Math.max(puzzle.boardEnd,piece.z+pieceEnvelope(piece,piece.turn).far);
+    piece.aim=null;
+  }else piece.aim=turn;
+  piece.aimedAt=index;
+  if(piece.character==='odin')placementEffects.reaction('story',.85);
+  if(puzzle.deadline===Infinity)puzzle.deadline=time+puzzle.level.seconds*1000;
+  puzzle.moved=true;
+  updateActivityClearance();
+  recomputePuzzlePath(time);
   updatePuzzleControls();
-  $('puzzleStatus').textContent=piece.nickname+' is packed too tightly to turn.';
+  updatePuzzleEndpointPins();
+  followPuzzleChild(time);
 }
 function showPuzzleTrail(label){
   const text=$('puzzleTrail');
@@ -2048,22 +2060,22 @@ function recomputePuzzlePath(time){
 
   // A turn changes the route immediately. Play a short reaction for the
   // changed end of the path while the player keeps turning children.
-  const keys=plan.steps.map(step=>[step.from,step.to,step.kind,parked[step.from].turn].join('/'));
+  const keys=plan.steps.map(({from,to,kind})=>[from,to,kind,parked[from].aim??parked[from].turn].join('/'));
   const oldKeys=puzzle.keys;
   const changed=keys.findIndex((key,index)=>key!==oldKeys[index]);
   puzzle.keys=keys;
-  if(changed>=0||keys.length!==oldKeys.length){
+  if(!firstLook&&(changed>=0||keys.length!==oldKeys.length)){
     clearPuzzleReaction();
     const steps=changed<0?[]:plan.steps.slice(changed);
     puzzle.preview=steps.length?{steps,start:time,beat:Math.min(740,2100/steps.length),shown:-1}:null;
     puzzle.winAt=null;
   }
 
-  const standing=plan.outcome==='stand'?child(target,0):null;
-  const canRise=standing&&puzzleFit(standing,target,parked.filter(piece=>piece!==target),false)&&!fits(target,standing);
+  const reached=plan.outcome==='stand';
+  const canRise=reached&&puzzleFinishPose(target,puzzle.level,parked.filter(piece=>piece!==target));
   if(canRise){
     puzzle.winAt??=puzzle.preview?puzzle.preview.start+puzzle.preview.steps.length*puzzle.preview.beat:time+360;
-    $('puzzleStatus').textContent=target.nickname+' is about to stand up.';
+    $('puzzleStatus').textContent=target.nickname+(canRise.rise?' is about to jump.':' is about to stand up.');
     return;
   }
   puzzle.winAt=null;
@@ -2074,12 +2086,14 @@ function recomputePuzzlePath(time){
   let status;
   if(firstLook&&active.size===1){
     const starter=parked[puzzle.startIndex].nickname,goal=parked[puzzle.goalIndex].nickname;
-    status=puzzle.index===0?`Tap ${starter} to turn their water gun toward ${goal}.`:
-      `Tap ${starter} to turn the water gun. Follow the kids who light up.`;
-  }else if(standing){
-    status=target.nickname+' reacted. Try a turn that leaves room to stand into view.';
+    status=puzzle.index===0?`Aim ${starter} at ${goal} to start the clock.`:
+      `Start with ${starter} and choose a kid to aim at.`;
+  }else if(reached){
+    status=target.nickname+' reacted. Try a turn that leaves room to get into view.';
   }else if(plan.outcome==='loop'){
     status='The reaction came back around to '+target.nickname+'. Try a different direction.';
+  }else if(plan.outcome==='mismatch'){
+    status=reactionFailure(source,target);
   }else if(target){
     status=target.nickname+' barely reacts. Turn '+source.nickname+' to try another direction.';
   }else{
@@ -2101,13 +2115,14 @@ function tickPuzzlePreview(time){
   if(index!==preview.shown){preview.shown=index;beginPuzzlePreview(step);}
   const {from,to,kind}=step;
   const source=parked[from],target=parked[to];
-  const [dx,dz]=directions[source.turn];
+  const [dx,dz]=directionAt(source.aim??source.turn);
   const reach=target?(target.x-source.x)*dx+(target.z-source.z)*dz:reactionReach(kind);
   if(driver)chainVisuals.clear();
   else chainVisuals.play({kind,source,target,reach,progress:age/preview.beat-index,moving:!reducedMotion.matches,quiet:!puzzle.active.has(to)});
 }
-function showPuzzleReveal(){
+function showPuzzleReveal(time){
   puzzle.revealAt=null;
+  puzzle.reviewAt=time+(reducedMotion.matches?0:950);
   groupFocus=null;
   driver=true;driverLookYaw=driverLookPitch=0;
   setView();refresh();
@@ -2117,12 +2132,18 @@ function finishPuzzle(time){
   const target=parked[step.to],source=parked[step.from];
   clearPuzzleReaction();
   puzzleActivity.clear(target);
-  const standing=child(target,0);
-  const childSeen={...drawKid(standing,target,target,'laughing'),puzzleKind:target.puzzleKind,puzzleInput:target.puzzleInput};
+  const finish=puzzleFinishPose(target,puzzle.level,parked.filter(piece=>piece!==target));
+  const childSeen={...drawKid(finish.standing,finish.target,target,'laughing'),puzzleKind:target.puzzleKind,puzzleInput:target.puzzleInput};
   parked[step.to]=childSeen;
+  puzzle.boardHeight=Math.max(puzzle.boardHeight,childSeen.base+childSeen.height+.12);
   puzzleActivity.apply(childSeen,true,time);
-  const crown=atJoint({piece:childSeen,target:childSeen},standing.head.clone().add(v(0,standing.headRadius,0)));
-  chainVisuals.award({kind:step.kind,child:childSeen,head:crown,source});
+  puzzle.follow=null;
+  const crown=atJoint({piece:childSeen,target:childSeen},childSeen.head.clone().add(v(0,childSeen.headRadius,0)));
+  const prize={kind:step.kind,child:childSeen,head:crown,source};
+  if(finish.rise&&!reducedMotion.matches){
+    puzzle.jump={prize,start:time,rise:finish.rise};
+    childSeen.group.position.y-=finish.rise;
+  }else chainVisuals.award(prize);
   const payoff={
     water:['Is that a bucket? Oh.',' stood up wearing a bucket.','bucket'],
     blocks:['Is that a tiny building? Oh.',' stood up with a block tower on their head.','blockCatch'],
@@ -2138,22 +2159,35 @@ function finishPuzzle(time){
   setPuzzleDriverLine(payoff[0]);
   $('puzzlePressure').removeAttribute('data-urgent');
   placementEffects.reaction(payoff[2]);
-  if(reducedMotion.matches)showPuzzleReveal();
+  if(reducedMotion.matches)showPuzzleReveal(time);
   else{
     puzzle.revealAt=time+920;
-    groupFocus={x:childSeen.x,y:childSeen.height*.64,z:childSeen.z,distance:2.35};
+    groupFocus={x:childSeen.x,y:childSeen.base+childSeen.height*.58,z:childSeen.z,distance:2.35};
     driver=false;
     viewZoom=1;
     setView();refresh();
   }
-  $('puzzleStatus').textContent=target.nickname+payoff[1]+' The driver saw them and stopped.';
+  $('puzzleStatus').textContent=target.nickname+(finish.rise?' jumped at the dinosaur’s roar.':payoff[1])+' The driver saw them and stopped.';
 }
 function tickPuzzle(time){
   if(!puzzle||puzzle.phase==='left')return;
   if(puzzle.phase==='seen'){
-    if(puzzle.revealAt!=null&&time>=puzzle.revealAt)showPuzzleReveal();
+    if(puzzle.jump){
+      const {prize,start,rise}=puzzle.jump;
+      const progress=T.MathUtils.smoothstep(time-start,0,440);
+      const offset=rise*(progress-1);
+      prize.child.group.position.y=prize.child.base+offset;
+      chainVisuals.award({...prize,head:prize.head.clone().add(v(0,offset,0))});
+      if(progress===1)puzzle.jump=null;
+    }
+    if(puzzle.revealAt!=null&&time>=puzzle.revealAt)showPuzzleReveal(time);
+    if(puzzle.reviewAt!=null&&time>=puzzle.reviewAt){
+      puzzle.reviewAt=null;
+      showPuzzleReview();
+    }
     return;
   }
+  if(puzzle.deadline===Infinity)return;
   updatePuzzleCall(1-(puzzle.deadline-time)/(puzzle.level.seconds*1000));
   if(puzzle.winAt!=null&&time>=puzzle.winAt&&puzzle.winAt<puzzle.deadline){
     finishPuzzle(time);
@@ -2280,7 +2314,7 @@ function tickAuto(time) {
   auto.lastPiece=piece;
   auto.time=time+(target.actors?850:90);
   if(target.actors)say(target.title+' · '+target.action);
-  nextPerson=dealChild();
+  nextPerson=nextInCrowd();
   refresh();
 }
 // Use the placement search as a hint. Frame its proposed pose and orientation
@@ -2354,7 +2388,6 @@ function refresh() {
   }
   for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally || Boolean(auto||moveCheck);
   for(const button of document.querySelectorAll('[data-stance],[data-rotate]')) button.disabled=!roundInPlay()||tally||Boolean(auto||moveCheck);
-  showQueue();
   for(const id of ['tally','xrTally']) $(id).hidden=!tally;
   $('resultBox').hidden=$('xrResearch').hidden=!tally;
   $('revealDriver').hidden=mode!=='3d';
@@ -2392,13 +2425,12 @@ function resetGame(repeat=false) {
   clear(kids);
   yardDressing.reset();
   placementEffects.reset();
-  queue=[];
   if(!repeat){
     crowdSeed=Math.floor(Math.random()*4294967296);
     layoutSeed=Math.floor(Math.random()*4294967296);
   }
   nextInCrowd=crowd(crowdSeed);
-  nextPerson=dealChild();
+  nextPerson=nextInCrowd();
   pose=0;
   facing=0;
   viewZoom=1;
@@ -2429,11 +2461,15 @@ function restartRound(repeat){
   resetGame(repeat);
   if(mode==='3d'){
     screen.closest('.stage').scrollIntoView({block:'start'});
-    $('startRound').focus({preventScroll:true});
+    $('startPuzzle').focus({preventScroll:true});
   }
 }
 function refreshRoundPanel(){
-  $('roundIntro').hidden=mode!=='3d'||roundStarted||driver||Boolean(puzzle);
+  const home=mode==='3d'&&!roundStarted&&!driver&&!puzzle;
+  $('play').toggleAttribute('data-home',home);
+  $('roundIntro').hidden=!home;
+  $('driver').hidden=home;
+  $('packingMenu').hidden=mode!=='3d'||!roundStarted||Boolean(puzzle);
   $('roundReview').hidden=mode!=='3d'||!reviewVisible||Boolean(puzzle);
   if(reviewVisible&&!puzzle){
     const count=parked.length-visiblePlaced.length;
@@ -2448,7 +2484,7 @@ function hiddenKidsTitle(count){return count+(count===1?' kid':' kids')+' out of
 function advance() {
   suggestedTarget=null;
   groupCache.clear();
-  nextPerson=dealChild();
+  nextPerson=nextInCrowd();
   facing=0;
   nextCheck=findMove(nextPerson,false);
   refreshCarry();
@@ -2712,7 +2748,7 @@ function updateIdle(time){
   waterSprays.count=bubbleSprays.count=0;
   for(const piece of parked){
     const active=!puzzle||puzzleActivity.isActive(piece);
-    if(!active&&!(piece.character&&puzzle.phase==='setup'))continue;
+    if(!active&&!((piece.character||piece.aim!=null)&&puzzle.phase==='setup'))continue;
     const motion=piece.group.userData.motion;
     if(!motion||!piece.group.visible)continue;
     const {head,eyes,mouth,spin,foam,foamRest}=motion;
@@ -2776,6 +2812,7 @@ function updateIdle(time){
     }
     if(puzzle){
       puzzleActivity.update(piece,time,!still);
+      if(piece.aim!=null)head.rotation.y+=T.MathUtils.clamp(((piece.aim-piece.turn+6)%4-2)*Math.PI/2,-.72,.72);
       if(!still&&motion.chainStartle){
         head.position.y-=.017*motion.chainStartle;
         head.rotation.x+=.24*motion.chainStartle;
@@ -2787,7 +2824,7 @@ function updateIdle(time){
   if(bubbleSprays.count)bubbleSprays.instanceMatrix.needsUpdate=true;
   if(driverHead){
     const onCall=puzzle?.phase==='setup';
-    const agitation=onCall?puzzle.beat:0;
+    const agitation=onCall?puzzle.urgency??0:0;
     driverPhone.visible=Boolean(onCall);
     driverPhone.rotation.z=still?0:.12+Math.sin(t*(4+agitation*2))*.014*agitation;
     driverHead.rotation.y=onCall?-.16:still?0:.070*Math.sin(t*1.29);
@@ -2975,6 +3012,7 @@ function clearEnding(){
   for(const {piece} of ending.paths)piece.group.visible=true;
   inflatables.clear();
   clear(departureMarks);
+  for(const {group} of ending.roadside){clear(group);root.remove(group);}
   for(const vehicle of [model,driverAvatar]){
     vehicle.position.set(0,0,0);
     vehicle.rotation.y=0;
@@ -2997,13 +3035,15 @@ function startEnding(){
   clearEnding();
   endGesture();
   const paths=visiblePlaced.length?[]:parked.map(piece=>({
-    piece,contact:piece.z+piece.envelopes[piece.turn].near
+    piece,contact:piece.z+pieceEnvelope(piece,piece.turn).near
   }));
   const lastContact=Math.max(0,...paths.map(path=>path.contact));
   const route=createDeparture({approach:Math.max(4.85,lastContact+.39),wheelbase:inch(profile.wheelbase),
-    rearAxle:inch(profile.frontAxle+profile.wheelbase),laneZ:(road.z+road.farEdge)/2});
+    rearAxle:inch(profile.frontAxle+profile.wheelbase),laneZ:(road.z+road.farEdge)/2,curbZ:road.farEdge});
   const marks=paths.length?makeTyreMarks(route):null;
-  ending={paths,route,marks,x:0,z:0,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
+  const roadside=paths.length?makeDepartureProps(route,road.farEdge):[];
+  if(roadside.length)root.add(...roadside.map(item=>item.group));
+  ending={paths,route,marks,roadside,x:0,z:0,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
   driver=false;
   driverLookYaw=driverLookPitch=0;
   setView();
@@ -3137,9 +3177,24 @@ function tickEnding(time){
     setView();
   }
   const car=ending.route.at(t);
+  if(!ending.squealed&&(car.skid>.35||ending.reduced)){
+    placementEffects.squeal();
+    ending.squealed=true;
+  }
+  for(const item of ending.roadside){
+    if(t<item.time)continue;
+    if(!item.struck){
+      item.struck=true;
+      placementEffects.impact('wagon');
+    }
+    const age=ending.reduced?2:t-item.time;
+    const roll=1-Math.exp(-age*3.8);
+    item.group.position.set(item.x+1.9*roll,.53*Math.abs(Math.sin(age*9))*Math.exp(-age*2.5),item.z+.47*roll);
+    item.group.rotation.set(.35*roll,1.8*roll,-2.05*roll);
+  }
   ending.x=car.x;ending.z=car.z;
   for(const vehicle of [model,driverAvatar]){
-    vehicle.position.set(car.x,0,car.z);
+    vehicle.position.set(car.x,car.y,car.z);
     vehicle.rotation.y=car.yaw;
   }
   for(const wheel of coachwork.userData.wheels){
@@ -3163,6 +3218,7 @@ function tickEnding(time){
       '“They came out of nowhere.”',true);
     refresh();
     board.visible=false;
+    if(puzzle?.phase==='left')showPuzzleReview();
   }
 }
 for(const button of document.querySelectorAll('[data-auto]')) button.onclick=startAuto;
@@ -3178,8 +3234,7 @@ window.addEventListener('keydown',event=>{
     event.target.closest('input, select, textarea, [contenteditable]'))return;
   if(event.key.toLowerCase()==='r')cyclePose();
   if(event.key.toLowerCase()==='q'){
-    if(puzzle)rotatePuzzleChild();
-    else rotatePiece();
+    if(!puzzle)rotatePiece();
   }
   if(event.code==='Space'&&event.target===canvas&&roundInPlay()&&!tally&&!driver&&!auto&&!moveCheck){
     event.preventDefault();
@@ -3191,16 +3246,25 @@ for(const button of document.querySelectorAll('[data-finish]')) button.onclick=(
 for(const button of document.querySelectorAll('[data-reset]')) button.onclick=()=>restartRound(false);
 for(const button of document.querySelectorAll('[data-pack]')) button.onclick=checkMove;
 
-function setBossView() {
+function followPuzzleChild(time){
+  if(puzzle.follow?.index===puzzle.selected){setView();return;}
+  const {x,z,height}=parked[puzzle.selected];
+  puzzle.follow={index:puzzle.selected,target:v(x,height*.55,z),start:time,
+    scale:puzzle.cameraScale??1,
+    from:reducedMotion.matches?null:puzzle.cameraFocus?.clone()};
+  setView();
+}
+
+function framePuzzleBoard() {
   const truck=puzzle.vehicleBounds;
   const front=puzzle.boardEnd+.28;
-  const focus=v(0,.65,(truck.min.z+front)/2);
+  const focus=v(0,.52,(truck.min.z+front)/2);
   const outward=v(Math.sin(azimuth)*Math.cos(altitude),Math.sin(altitude),Math.cos(azimuth)*Math.cos(altitude));
   const right=v(Math.cos(azimuth),0,-Math.sin(azimuth));
   const up=outward.clone().cross(right);
   const height=Math.tan(T.MathUtils.degToRad(camera.fov/2))*.92;
   const width=height*camera.aspect;
-  const board=new T.Box3(v(-sizes.width/2,0,0),v(sizes.width/2,1.3,front));
+  const board=new T.Box3(v(-sizes.width/2,0,0),v(sizes.width/2,puzzle.boardHeight,front));
   let distance=0;
   // Fit the truck and the cast separately so the space above the pavement can stay empty.
   for(const {min,max} of [truck,board]){
@@ -3210,8 +3274,19 @@ function setBossView() {
       distance=Math.max(distance,point.dot(outward)+clearance);
     }
   }
-  camera.position.copy(focus).addScaledVector(outward,distance*viewZoom);
-  camera.lookAt(focus);
+  const follow=puzzle.follow;
+  const center=follow?.target.clone()??focus;
+  let scale=follow?.target ? .74 : 1;
+  if(follow?.from){
+    const t=T.MathUtils.smoothstep(performance.now()-follow.start,0,230);
+    center.lerpVectors(follow.from,follow.target,t);
+    scale=T.MathUtils.lerp(follow.scale,scale,t);
+    if(t===1)follow.from=null;
+  }
+  puzzle.cameraFocus=center;
+  puzzle.cameraScale=scale;
+  camera.position.copy(center).addScaledVector(outward,distance*viewZoom*scale);
+  camera.lookAt(center);
 }
 
 function setView() {
@@ -3223,7 +3298,8 @@ function setView() {
   const viewField=driver?Math.min(driverVerticalFov,horizontalLimit):49;
   if(camera.fov!==viewField){camera.fov=viewField;camera.updateProjectionMatrix();}
   const revealing=puzzle?.revealAt!=null;
-  $('overview').hidden=!groupFocus||driver||revealing;
+  $('overview').hidden=!(groupFocus||puzzle?.follow)||driver||revealing||Boolean(ending);
+  $('overview').textContent=puzzle?.follow?'Whole board':'Zoom out';
   if(!driver&&viewZoom!==1&&!ending&&!revealing)$('overview').hidden=false;
   if(driver) {
     // The default aim is a slight glance down the road. Cap both axes of the
@@ -3236,20 +3312,20 @@ function setView() {
       Math.sin(pitch),Math.cos(driverLookYaw)*Math.cos(pitch))));
   } else if(ending?.phase==='drive'||(ending?.phase==='result'&&ending.paths.length)){
     const aspect=Math.max(1,.89/camera.aspect);
-    camera.position.set(-6.6*aspect,5.2*aspect,road.farEdge+3*aspect);
-    camera.lookAt(4.6,.35,road.z-.9);
+    camera.position.set(-5.6*aspect,5.0*aspect,road.farEdge+4.0*aspect);
+    camera.lookAt(8.4,.34,road.z-.60);
   } else if(groupFocus){
     const {x,y,z,distance}=groupFocus;
     const d=distance*Math.max(1,.8/camera.aspect)*viewZoom;
     camera.position.set(x+d*Math.sin(azimuth)*Math.cos(altitude),y+d*Math.sin(altitude),z+d*Math.cos(azimuth)*Math.cos(altitude));
     camera.lookAt(x,y,z);
-  } else if(puzzle?.vehicleBounds){
-    setBossView();
+  } else if(puzzle){
+    framePuzzleBoard();
   } else {
-    const span=puzzle?puzzle.boardEnd:demoFramed?Math.max(2,...parked.map(piece=>piece.z+piece.depth)):0;
-    const focusZ=puzzle?(span-1.25)/2:demoFramed?(span-inch(profile.length))/2:.35;
-    const framing=puzzle?(span+1.25)*1.13:demoFramed?(span+inch(profile.length))*.85:0;
-    const distance=Math.max(puzzle?4.8:6.5,framing)*Math.max(1,.85/camera.aspect)*viewZoom;
+    const span=demoFramed?Math.max(2,...parked.map(piece=>piece.z+piece.depth)):0;
+    const focusZ=demoFramed?(span-inch(profile.length))/2:.35;
+    const framing=demoFramed?(span+inch(profile.length))*.85:0;
+    const distance=Math.max(6.5,framing)*Math.max(1,.85/camera.aspect)*viewZoom;
     camera.position.set(distance*Math.sin(azimuth)*Math.cos(altitude),distance*Math.sin(altitude),
       focusZ+distance*Math.cos(azimuth)*Math.cos(altitude));
     camera.lookAt(0,.42,focusZ);
@@ -3257,7 +3333,6 @@ function setView() {
   syncView();
   camera.updateMatrixWorld();
   updatePuzzleEndpointPins();
-  if(puzzle)updatePuzzleDirectionArrows();
 }
 function syncView() {
   model.visible=neighborhood.visible=mode==='3d';
@@ -3298,18 +3373,23 @@ $('startPuzzle').onclick=()=>{
   puzzleFullscreen.enter();
   startPuzzle(0);
 };
-$('puzzleStartPin').onclick=()=>{if(puzzle)rotatePuzzleChild(puzzle.startIndex);};
-$('puzzleGoalPin').onclick=()=>{if(puzzle)rotatePuzzleChild(puzzle.goalIndex);};
-for(const button of puzzleDirections){
-  button.onclick=()=>rotatePuzzleChild(puzzle?.selected,Number(button.dataset.facing));
-}
+$('puzzleStartPin').onclick=()=>selectPuzzleChild(puzzle?.startIndex);
+$('puzzleGoalPin').onclick=()=>selectPuzzleChild(puzzle?.goalIndex);
 $('puzzleLevel').onchange=event=>startPuzzle(Number(event.target.value));
-$('puzzleRetry').onclick=()=>startPuzzle(puzzle.index);
-$('puzzleNext').onclick=()=>{
-  const next=nextPuzzleLevel();
-  if(next!==null)startPuzzle(next);
+$('puzzleCast').onchange=event=>selectPuzzleChild(Number(event.target.value));
+$('puzzleTarget').onchange=event=>{
+  if(event.target.value!=='')aimPuzzleChild(Number(event.target.value));
 };
+$('puzzleRetry').onclick=()=>startPuzzle(puzzle.index);
+$('puzzleNext').onclick=$('puzzleReviewNext').onclick=advancePuzzle;
+$('puzzleReviewRetry').onclick=()=>startPuzzle(puzzle.index);
+$('puzzleReviewBack').onclick=dismissPuzzleReview;
+$('puzzleReview').addEventListener('cancel',event=>{
+  event.preventDefault();
+  dismissPuzzleReview();
+});
 $('leavePuzzle').onclick=leavePuzzle;
+$('packingMenu').onclick=()=>restartRound(false);
 $('startDemo').onclick=startAuto;
 $('retryRound').onclick=()=>restartRound(true);
 $('newRound').onclick=()=>restartRound(false);
@@ -3319,7 +3399,12 @@ $('reviewRound').onclick=()=>{
   setView();
   refresh();
 };
-$('overview').onclick=()=>{groupFocus=null;viewZoom=1;setView();};
+$('overview').onclick=()=>{
+  groupFocus=null;
+  if(puzzle)puzzle.follow=null;
+  viewZoom=1;
+  setView();
+};
 function pointerRay(x,y) {
   const bounds = screen.getBoundingClientRect();
   ray.setFromCamera(new T.Vector2((x-bounds.left)/bounds.width*2-1,1-(y-bounds.top)/bounds.height*2),camera);
@@ -3427,7 +3512,7 @@ canvas.onpointerup=e=>{
   if(gesture.look)return;
   const tap=Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<8;
   if(puzzle){
-    if(tap&&gesture.piece)rotatePuzzleChild(parked.indexOf(gesture.piece));
+    if(tap&&gesture.piece)selectPuzzleChild(parked.indexOf(gesture.piece));
     return;
   }
   if(mode==='camera' && marks.length<2) {
@@ -3746,6 +3831,7 @@ renderer.setAnimationLoop((time,frame) => {
   tickNextCheck();
   tickPuzzle(time);
   tickEnding(time);
+  if(puzzle?.phase==='setup'&&puzzle.follow?.from&&!driver)setView();
   tickEstimate();
   updateGesture(time);
   updateIdle(time);

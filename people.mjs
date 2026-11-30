@@ -115,7 +115,8 @@ const haircuts={
   solveig:{depth:1.59,sweep:.05,lift:.052},
   fawn:{depth:1.72,sweep:.035,lift:.044},
   victoria:{depth:1.67,sweep:-.155,lift:.074},
-  kelly:{depth:1.63,sweep:.082,lift:.063}
+  kelly:{depth:1.63,sweep:.082,lift:.063},
+  alix:{depth:1.81,sweep:-.16,lift:.064}
 };
 function hairMesh(scalp,style,type,features,character) {
   const cut=haircuts[character];
@@ -138,10 +139,10 @@ function hairMesh(scalp,style,type,features,character) {
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);g.computeVertexNormals();g.userData.reusable=true;models.set(key,g);return g;
 }
 const namedLocks={
-  solveig:[-1,1].flatMap(side=>Array.from({length:8},(_,i)=>[
-    side*(.79+.049*(i%2)+.042*Math.sin(i*.67)),.26-i*.211,-.40+i*.067,
-    .178-i*.010,.179-i*.006,.176-i*.009
-  ])),
+  solveig:Array.from({length:8},(_,i)=>[
+    -.79-.047*(i%2)-.035*Math.sin(i*.67),.26-i*.211,-.44+i*.094,
+    .186-i*.010,.179-i*.006,.185-i*.009
+  ]),
   fawn:[[-.35,-.55,-.69,.40,.67,.22],[.35,-.55,-.69,.40,.67,.22],
     [-.77,-.43,-.43,.22,.89,.28],[.77,-.43,-.43,.22,.89,.28]],
   victoria:[[0,-.34,-.68,.74,.75,.30],...[-1,1].flatMap(side=>[
@@ -151,6 +152,11 @@ const namedLocks={
   kelly:[[-.37,-.27,-.69,.43,.43,.22],[.37,-.27,-.69,.43,.43,.22],...[-1,1].flatMap(side=>[
     [side*.79,.16,-.39,.22,.38,.26],[side*.75,-.08,-.44,.21,.34,.25],
     [side*.80,-.36,-.46,.20,.26,.24],[side*.72,-.53,-.47,.20,.23,.24]
+  ])],
+  alix:[[0,-.53,-.70,.68,.70,.26],...[-1,1].flatMap(side=>[
+    [side*.76,-.19,-.43,.26,.52,.34],[side*.81,-.66,-.48,.23,.44,.27],
+    [side*.69,-1.02,-.44,.25,.43,.25],[side*.75,-1.40,-.35,.18,.35,.20],
+    [side*.66,-1.67,-.29,.13,.23,.15]
   ])],
   odin:[]
 };
@@ -177,7 +183,8 @@ const braidTie=new T.MeshStandardMaterial({color:0xe5b855,roughness:.65});
 const namedHair={
   solveig:braidHair,
   fawn:new T.MeshStandardMaterial({color:0x201c21,roughness:.61}),
-  victoria:new T.MeshStandardMaterial({color:0x211c23,roughness:.57})
+  victoria:new T.MeshStandardMaterial({color:0x211c23,roughness:.57}),
+  alix:new T.MeshStandardMaterial({color:0x674127,roughness:.64})
 };
 const frames={
   odin:new T.MeshStandardMaterial({color:0x161719,roughness:.42}),
@@ -344,7 +351,7 @@ function cartoonFace(g,skin,hair,eyes,expression,glasses,features,character){
 export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false,glasses=false,features=0,type=3,character}){
   const g=new T.Group();g.scale.setScalar(r);parent.add(g);
   const eyes=new T.Group();g.add(eyes);
-  if(!Object.hasOwn(namedLocks,character)&&character!=='alix')character=undefined;
+  if(!Object.hasOwn(namedLocks,character))character=undefined;
   // Keep children's faces illustrated. The anatomy below the head still uses
   // real proportions and joint lengths. The adult driver has a separate face.
   const head=adult?headShape(type,features,true,expression):null;
@@ -374,7 +381,7 @@ export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='ne
       lock=dot(g,character==='solveig'&&i%2?braidShade:hairMaterial,x,y,z,w,h,d);
     }
     lock.rotation.z=x*.12;
-    if(character==='solveig'&&i%8===7)dot(g,braidTie,x,y-.063,z,w*.94,.031,d*.94);
+    if(character==='solveig'&&i===locks.length-1)dot(g,braidTie,x,y-.063,z,w*.95,.031,d*.95).name='Braid tie';
   }
   if(!head)return eyes;
   g.add(new T.Mesh(head.geometry,headMaterial(skin)));

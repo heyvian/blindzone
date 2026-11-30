@@ -82,7 +82,7 @@ export function createPuzzleFullscreen(stage,button){
     }
   });
   document.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&immersive)exit();
+    if(event.key==='Escape'&&immersive&&!stage.querySelector('dialog[open]'))exit();
   });
   update();
   return {enter,exit,setAvailable};

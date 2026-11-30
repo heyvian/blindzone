@@ -22,30 +22,30 @@
   <h2>Forward visibility <span>optional.</span></h2>
   <p>The street makes room for bigger and bigger cars. The kids still play here. From behind the wheel, an entire driveway can look empty.</p>
 </div>
-<div class="layout" id="play">
+<div class="layout" id="play" data-home>
 <section class="stage" aria-label="Game">
-  <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" class="primary" aria-pressed="false">Driver’s view</button><button id="puzzleFullscreen" type="button" hidden>Full screen</button></div></div>
-  <div id="queuePanel" class="queue-panel"><span class="field-label">Next up</span><ol id="queue" aria-label="Upcoming children"></ol></div>
-  <div class="puzzle-guide">
-    <strong id="puzzleRotateInstruction"><span aria-hidden="true">↻</span> Tap a kid to rotate</strong>
-    <span class="puzzle-live-key">Colour = in the chain</span>
-    <div id="puzzleFacing" class="puzzle-facing" role="group" aria-label="Set the selected kid’s facing" hidden>
-      <strong id="puzzleSelectedChild"></strong>
-      <div class="puzzle-directions">
-        <button type="button" data-facing="2" aria-label="Face the hood" title="Face the hood"><span aria-hidden="true">↑</span></button>
-        <button type="button" data-facing="1" aria-label="Face right of the hood" title="Face right of the hood"><span aria-hidden="true">↑</span></button>
-        <button type="button" data-facing="0" aria-label="Face the street" title="Face the street"><span aria-hidden="true">↑</span></button>
-        <button type="button" data-facing="3" aria-label="Face left of the hood" title="Face left of the hood"><span aria-hidden="true">↑</span></button>
-      </div>
-    </div>
-    <span id="puzzleLandscapeHint">Turn your phone sideways for a wider view.</span>
+  <div class="stage-head">
+    <strong id="sceneVehicle">2016 Cadillac Escalade</strong>
+    <select id="puzzleLevel" aria-label="Puzzle level" hidden></select>
+    <div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" aria-pressed="false">Driver’s view</button><button id="puzzleFullscreen" type="button" hidden>Full screen</button><button id="packingMenu" type="button" hidden>Game menu</button></div>
   </div>
   <div id="puzzleHeader" class="puzzle-header" hidden>
-    <div><label for="puzzleLevel" class="field-label">Puzzle</label><select id="puzzleLevel"></select></div>
-    <div id="puzzlePressure" aria-label="Driver’s phone call" role="status"><span id="puzzleCaller"></span><strong id="puzzleDriver"></strong></div>
-    <label id="puzzlePatience">Patience <meter id="patience" min="0" max="1" low=".3" high=".7" optimum="1" value="1"></meter></label>
     <p id="puzzleGoal"></p>
+    <label id="puzzlePatience">Patience <meter id="patience" min="0" max="1" low=".3" high=".7" optimum="1" value="1"></meter></label>
     <div class="puzzle-yard" role="status"><span id="puzzleYardProgress"></span><span id="puzzleYardStar" hidden>★ Yard full</span></div>
+    <span class="puzzle-live-key">Colour = in the chain</span>
+    <details id="puzzleCall" class="puzzle-call">
+      <summary>Call transcript</summary>
+      <div id="puzzlePressure"><span id="puzzleCaller"></span><strong id="puzzleDriver"></strong></div>
+    </details>
+  </div>
+  <div id="puzzleGuide" class="puzzle-guide" hidden>
+    <strong id="puzzleRotateInstruction">Tap a kid, then choose who to aim at</strong>
+    <div id="puzzleFacing" class="puzzle-facing" role="group" aria-label="Choose who aims and who they face" hidden>
+      <select id="puzzleCast" aria-label="Choose a kid"></select>
+      <select id="puzzleTarget" aria-label="Aim at a nearby kid"></select>
+    </div>
+    <span id="puzzleLandscapeHint">Turn your phone sideways for a wider board.</span>
   </div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
@@ -56,16 +56,19 @@
     <div class="score"><output id="score">0</output><div><span>kids hidden</span><small id="bestScore"></small></div></div>
     <button id="overview" hidden>Zoom out</button>
     <div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
-    <div id="puzzleDriverSpeech" class="speech puzzle-driver-speech" aria-hidden="true" hidden></div>
+    <div id="puzzleDriverSpeech" class="speech puzzle-driver-speech" aria-live="polite" aria-label="Driver" hidden></div>
     <p id="driverAside" class="driver-aside" hidden></p>
     <div id="endingCaption" class="driver-aside ending-caption" role="status" hidden>
       <strong id="endingTitle"></strong><span id="endingLine"></span>
     </div>
     <section id="roundIntro" class="round-screen" aria-labelledby="roundIntroTitle" hidden>
       <div class="round-card">
-        <h3 id="roundIntroTitle">How much can a hood hide?</h3>
-        <p>The driveway is full and the driver is on the phone. Turn the kids to pass along a reaction. Get the kid marked Goal into view before the car pulls away.</p>
-        <div class="row"><button id="startPuzzle" class="primary">Play puzzle</button><button id="startRound">Start packing</button><button id="startDemo">Watch auto-fill</button></div>
+        <h3 id="roundIntroTitle">Get the driver’s attention</h3>
+        <p>Point kids at each other to pass a reaction through the crowd. Reach the kid marked Goal before the driver pulls away.</p>
+        <div class="row"><button id="startPuzzle" class="primary">Play tutorial</button></div>
+        <details class="other-modes"><summary>Other ways to play</summary>
+          <div class="row"><button id="startRound">Packing sandbox</button><button id="startDemo">Watch auto-fill</button></div>
+        </details>
       </div>
     </section>
     <section id="roundReview" class="round-screen" aria-labelledby="roundReviewTitle" hidden>
@@ -87,14 +90,17 @@
   </div>
   <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
   <div class="dock" id="puzzleControls" hidden>
-    <div id="puzzleCast" class="puzzle-cast" role="group" aria-label="Turn a child"></div>
-    <p id="puzzleCharacter" hidden></p>
+    <strong id="puzzleResult" tabindex="-1" hidden></strong>
     <div class="row">
       <button id="puzzleNext" class="primary" hidden>Next puzzle</button>
-      <button id="puzzleRetry">Retry layout</button><button id="leavePuzzle">Packing game</button>
+      <button id="puzzleRetry">Retry</button><button id="leavePuzzle">Game menu</button>
     </div>
     <p id="puzzleStatus" role="status"></p>
     <p id="puzzleTrail" hidden></p>
+    <div id="puzzleCharacter" class="cast-note" hidden>
+      <img id="puzzlePortrait" width="52" height="52" alt="">
+      <div><strong id="puzzleCharacterName"></strong><p id="puzzleCharacterLine"></p></div>
+    </div>
   </div>
   <div class="dock" id="packingControls">
     <div class="round-tools">
@@ -112,8 +118,20 @@
       <button id="replayEnding" hidden>Replay ending</button>
       <a href="#evidence">The real story ↘</a>
     </div>
-    <details><summary>Controls &amp; playgroups</summary><p>On touch, tap or drag to aim, then lift your finger. Use Pose and Rotate with the ghost in place, then tap Place. Pinch the 3D scene to zoom and drag outside the wedge to orbit.</p><p>With a mouse, point at the pavement and click to place, or press Space while the scene is focused. Use R to change pose, Q to rotate, and the wheel to zoom. In Driver’s view, drag to look around from the seat.</p><p><strong>Find a move</strong> checks poses, rotations, and ways to share toys. It shows a ghost you can place or leave. <strong>Find playgroup</strong> looks for a child already on the ground who can share a toy with the next child. You can also aim beside a playmate yourself.</p><p>The round ends when the next child runs out of moves or you choose Let the driver leave. The potential shown at the end is the best score found by two practice runs with the same queue and setup, or your score if it was higher.</p></details>
+    <details><summary>Controls &amp; playgroups</summary><p>On touch, tap or drag to aim, then lift your finger. Use Pose and Rotate with the ghost in place, then tap Place. Pinch the 3D scene to zoom and drag outside the wedge to orbit.</p><p>With a mouse, point at the pavement and click to place, or press Space while the scene is focused. Use R to change pose, Q to rotate, and the wheel to zoom. In Driver’s view, drag to look around from the seat.</p><p><strong>Find a move</strong> checks poses, rotations, and ways to share toys. It shows a ghost you can place or leave. <strong>Find playgroup</strong> looks for a child already on the ground who can share a toy with the next child. You can also aim beside a playmate yourself.</p><p>The round ends when the next child runs out of moves or you choose Let the driver leave. The potential shown at the end is the best score found by two practice runs with the same lineup and setup, or your score if it was higher.</p></details>
   </div>
+  <dialog id="puzzleReview" aria-labelledby="puzzleReviewTitle" aria-describedby="puzzleReviewDescription">
+    <div class="round-card">
+      <h3 id="puzzleReviewTitle"></h3>
+      <p id="puzzleReviewDescription"></p>
+      <p id="puzzleReviewYard"></p>
+      <div class="row">
+        <button type="button" id="puzzleReviewNext" hidden>Next level</button>
+        <button type="button" id="puzzleReviewRetry">Try again</button>
+        <button type="button" id="puzzleReviewBack">Review scene</button>
+      </div>
+    </div>
+  </dialog>
 </section>
 <aside class="panel" id="vehicleSetup" aria-label="Vehicle setup">
   <div class="panel-block"><h3>Vehicle setup</h3>
@@ -175,7 +193,7 @@
 <div id="arHud">
   <div class="ar-score"><output id="xrScore">0</output> kids hidden<span id="xrSpeech" hidden></span></div>
   <span class="cross" aria-hidden="true"></span>
-  <div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><small id="xrQueue"></small><span id="xrComboHint" hidden></span>
+  <div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><span id="xrComboHint" hidden></span>
     <div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-pack>Find a move</button><button data-combo hidden>Find playgroup</button><button data-stance>Change pose</button><button data-rotate>Rotate</button><button data-auto>Auto-fill wedge</button><button data-finish>Let the driver leave</button><button id="exit">Exit AR</button></div>
     <p id="xrTally" hidden></p><p id="xrPotential" hidden></p><a id="xrResearch" href="https://www.iihs.org/research-areas/bibliography/ref/2336" target="_blank" rel="noopener" hidden>Read the visibility study ↗</a>
   </div>

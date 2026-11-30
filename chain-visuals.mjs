@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {makeProp,waterDrops} from './play-props.mjs';
+import {directionAt} from './visibility-puzzle.mjs';
 
-const forward=[[0,1],[1,0],[0,-1],[-1,0]];
 const {lerp,smoothstep}=T.MathUtils;
 
 export function createChainVisuals(root){
@@ -109,8 +109,9 @@ export function createChainVisuals(root){
     show(kind);
     if(covering&&kind!=='ears'){covering.chainCoverEars=0;covering=null;}
     if(flinching&&kind!=='lecture')flinch(null,0);
-    const [dx,dz]=forward[source.turn];
-    const yaw=source.turn*Math.PI/2;
+    const heading=source.aim??source.turn;
+    const [dx,dz]=directionAt(heading);
+    const yaw=heading*Math.PI/2;
     const travel=moving?progress:Math.round(progress);
     const energy=quiet?.56:1;
     const height=source.height;

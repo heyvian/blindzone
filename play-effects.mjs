@@ -161,6 +161,24 @@ export function makePlacementEffects(root,soundButton) {
     source.connect(filter);filter.connect(gain);
     source.start(start);source.stop(start+.15);
   }
+  function squeal(){
+    if(muted||audio?.state!=='running')return;
+    const start=audio.currentTime;
+    for(const [pitch,level] of [[710,.075],[1170,.036]]){
+      const voice=audio.createOscillator(),gain=audio.createGain();
+      voice.type='triangle';
+      voice.frequency.setValueAtTime(pitch,start);
+      voice.frequency.exponentialRampToValueAtTime(pitch*1.58,start+.21);
+      voice.frequency.exponentialRampToValueAtTime(pitch*.68,start+.78);
+      gain.gain.setValueAtTime(.0001,start);
+      gain.gain.exponentialRampToValueAtTime(level,start+.065);
+      gain.gain.exponentialRampToValueAtTime(level*.47,start+.51);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+.79);
+      voice.connect(gain);gain.connect(audio.destination);
+      voice.start(start);voice.stop(start+.80);
+      voice.onended=()=>{voice.disconnect();gain.disconnect();};
+    }
+  }
 
   function place(target,combo){
     chime(combo);
@@ -201,7 +219,7 @@ export function makePlacementEffects(root,soundButton) {
       return true;
     });
   }
-  return {place,impact,phone,stopPhone,reaction,update,reset(){pulses.forEach(remove);pulses=[];nextImpact=0;}};
+  return {place,impact,squeal,phone,stopPhone,reaction,update,reset(){pulses.forEach(remove);pulses=[];nextImpact=0;}};
 }
 
 // Successful moves gradually fill the surrounding yards with play, using
