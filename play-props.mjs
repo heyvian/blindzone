@@ -7,6 +7,9 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 export const propSizes={
   ball:[.22,.22,.22],truck:[.19,.145,.27],doll:[.15,.08,.23],
   book:[.23,.055,.18],chalk:[.16,.038,.15],blocks:[.24,.13,.19],
+  seedlings:[.27,.24,.20],tablet:[.24,.055,.18],clipboard:[.24,.06,.19],
+  story:[0,0,0],
+  'house-blocks':[.25,.26,.18],'house-block':[.09,.09,.09],'house-roof':[.23,.11,.15],
   dinosaur:[.145,.16,.25],balloon:[.13,.22,.13],boat:[.15,.13,.22],pinecone:[.105,.105,.12],
   pinwheel:[.13,.19,.085],plane:[.20,.09,.15],bubbles:[.079,.14,.08],
   binoculars:[.14,.071,.096],bucket:[.24,.24,.24],blaster:[.085,.15,.29],
@@ -57,10 +60,10 @@ export function makeProp(kind,paint=coral,scale=1) {
   const block=(hex,x,y,z,w,h,d,parent)=>mesh(box,hex,x,y,z,w,h,d,parent);
   const round=(hex,x,y,z,w,h,d,parent)=>mesh(ball,hex,x,y,z,w,h,d,parent);
   const cylinder=(hex,x,y,z,w,h,d,parent)=>mesh(tube,hex,x,y,z,w,h,d,parent);
-  function rod(hex,a,b,radius) {
+  function rod(hex,a,b,radius,parent=group) {
     const start=new T.Vector3(...a),end=new T.Vector3(...b),delta=end.clone().sub(start);
     const mid=start.lerp(end,.5);
-    const item=cylinder(hex,mid.x,mid.y,mid.z,radius,delta.length(),radius);
+    const item=cylinder(hex,mid.x,mid.y,mid.z,radius,delta.length(),radius,parent);
     item.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());
   }
   function wheel(x,y,z,radius,width,spoked=false) {
@@ -71,6 +74,30 @@ export function makeProp(kind,paint=coral,scale=1) {
       rod(blue,[x+width*.53,y-Math.cos(a)*radius*.62,z-Math.sin(a)*radius*.62],
         [x+width*.53,y+Math.cos(a)*radius*.62,z+Math.sin(a)*radius*.62],.004);
     }
+  }
+  function ink(hex,x,y,z,w,d){
+    return mesh(disc,hex,x,y,z,w,d,1).rotateX(-Math.PI/2);
+  }
+  function stroke(hex,points,y,width){
+    for(let i=1;i<points.length;i++){
+      const [x,z]=points[i-1],[ex,ez]=points[i];
+      const dx=ex-x,dz=ez-z;
+      const mark=block(hex,(x+ex)/2,y,(z+ez)/2,width,.0016,Math.hypot(dx,dz)+width*.35);
+      mark.rotation.y=Math.atan2(dx,dz);
+    }
+  }
+  function tool(x,y,z,heading,hex,length){
+    const pen=new T.Group();
+    pen.position.set(x,y,z);
+    pen.rotation.y=heading;
+    block(hex,0,0,-length*.38,.009,.009,length*.76,pen);
+    block(charcoal,0,0,-length*.81,.005,.006,length*.12,pen);
+    group.add(pen);
+    group.userData.detail=pen;
+  }
+  function roof(y){
+    mesh(triangle,0xc95950,0,y,0,.129,.134,.069).rotateX(-Math.PI/2);
+    for(const z of [-.071,.071])block(0xf38167,0,y-.034,z,.209,.009,.008);
   }
   switch(kind){
     case 'ball':
@@ -121,6 +148,104 @@ export function makeProp(kind,paint=coral,scale=1) {
       block(gold,.062,.030,-.034,.089,.060,.086).rotateY(-.36);
       group.userData.detail=block(mint,-.067,.093,.013,.069,.046,.066);
       group.userData.detail.rotation.y=-.09;
+      break;
+    case 'seedlings': {
+      block(0x669386,0,.014,-.011,.252,.026,.170);
+      block(0x45694f,0,.027,-.012,.216,.011,.135);
+      for(const side of [-1,1])block(0x84ad93,side*.123,.030,-.011,.012,.026,.174);
+      block(0x84ad93,0,.030,-.090,.240,.026,.010);
+      for(const [i,x,z] of [[0,-.080,-.020],[1,-.009,-.032],[2,.076,.026]]){
+        const pot=new T.Group();
+        pot.position.set(x,.025,z);
+        const potColor=[0xd98166,0xe7b75e,0xf0a380][i];
+        mesh(tapered,potColor,0,.028,0,.034,.057,.034,pot);
+        cylinder(potColor,0,.055,0,.037,.010,.037,pot);
+        cylinder(0x6e4a38,0,.060,0,.030,.004,.030,pot);
+        const height=[.124,.190,.173][i];
+        const stem=i===0?0x51854e:0x9d7554;
+        rod(stem,[0,.058,0],[.009,height,0],i===0?.004:.005,pot);
+        for(const [side,leafY] of [[-1,height-.032],[1,height-.010]]){
+          rod(stem,[0,leafY-.012,0],[side*.024,leafY,.008],.003,pot);
+          const leaf=round(side<0?0x6ca355:0xa0c967,side*.020,leafY,.003,.031,.008,.014,pot);
+          leaf.rotation.z=side*.54;
+          leaf.rotation.y=side*.51;
+        }
+        round(0x87b95c,.013,height+.003,-.004,.018,.012,.017,pot);
+        block(cream,-.022,.068,-.006,.007,.039,.018,pot).rotation.z=.20;
+        group.add(pot);
+        if(i===2)group.userData.detail=pot;
+      }
+      break;
+    }
+    case 'tablet': {
+      block(paint,0,.012,0,.239,.024,.178);
+      block(0x284550,0,.024,0,.222,.012,.162);
+      block(0xe8e6ca,0,.032,0,.201,.005,.143);
+      block(0xb9e2df,-.027,.035,.016,.126,.002,.087);
+      // Fawn's original animation frame and a strip of pose thumbnails.
+      ink(0x4d4775,-.029,.037,.015,.035,.032);
+      ink(0xf4ba9d,-.029,.038,.020,.026,.025);
+      for(const x of [-.039,-.019]){
+        ink(0x393551,x,.039,.019,.006,.009);
+        ink(0xfff3de,x-.001,.040,.022,.0025,.0035);
+        ink(0xee8d92,x,.039,.007,.006,.002);
+      }
+      for(const x of [-.043,-.026,-.011]){
+        const bang=mesh(triangle,0x4d4775,x,.040,.040,.017,.0015,.017);
+        bang.rotation.y=.45;
+      }
+      stroke(0xb65b69,[[-.035,.003],[-.028,-.001],[-.022,.003]],.040,.003);
+      for(const [i,z] of [[0,.041],[1,.012],[2,-.017]]){
+        block([0xefbfbe,0xabc9ea,0xf4c786][i],.064,.035,z,.045,.002,.024);
+        ink(0x76648a,.060+i*.004,.038,z,.009,.008);
+      }
+      block(0x729492,-.003,.036,-.048,.159,.003,.007);
+      for(const x of [-.060,-.034,-.008,.018,.044])block(0xeff2c9,x,.039,-.048,.010,.003,.006);
+      tool(.069,.046,.026,.91,0xe6f5f0,.094);
+      break;
+    }
+    case 'clipboard': {
+      block(0xb67f5c,0,.009,0,.235,.018,.188);
+      block(0xfff2ce,0,.022,0,.208,.010,.164);
+      block(0x81999d,0,.031,-.073,.080,.015,.021);
+      block(cream,0,.041,-.077,.045,.010,.014);
+      block(0xc4d69b,-.028,.028,.013,.123,.002,.101);
+      block(0x597b84,-.032,.030,.007,.112,.002,.037);
+      for(const x of [-.070,-.054,-.038])block(0xf8e4ad,x,.032,.007,.006,.002,.033);
+      block(coral,.008,.033,.008,.026,.004,.015);
+      block(0xaa5863,.007,.035,.008,.011,.002,.012);
+      stroke(0x3b9b74,[[-.077,-.029],[-.051,-.029],[-.051,.046],[-.017,.046]],.032,.006);
+      stroke(0x3b9b74,[[-.025,.038],[-.016,.046],[-.025,.053]],.032,.005);
+      ink(0x479a80,.065,.030,.023,.024,.024);
+      stroke(0xffffdc,[[.052,.021],[.061,.012],[.079,.031]],.033,.005);
+      for(const z of [-.014,-.028])block(0x9a8d70,.064,.029,z,.051,.002,.005);
+      tool(.067,.044,-.006,1.46,0xe6ae56,.109);
+      break;
+    }
+    case 'story':
+      break;
+    case 'house-blocks': {
+      for(const [i,y] of [[0,.025],[1,.077],[2,.129]]){
+        const seam=i===1?.029:-.022;
+        block([paint,0xe6ae64,0xf4cf8d][i],(-.110+seam)/2,y,0,.110+seam-.003,.049,.130);
+        block([0xe4a35c,0xf0c17d,paint][i],(.110+seam)/2,y,0,.110-seam-.003,.049,.130);
+      }
+      roof(.191);
+      for(const side of [-1,1]){
+        block(0x4a8895,.014,.034,side*.067,.047,.067,.010);
+        block(0xe5f0bc,-.054,.097,side*.067,.033,.033,.007);
+        block(0x886653,-.054,.097,side*.072,.021,.021,.005);
+      }
+      group.userData.detail=block(gold,.089,.021,-.082,.043,.041,.036);
+      group.userData.detail.rotation.y=-.18;
+      break;
+    }
+    case 'house-block':
+      block(paint,0,.039,0,.082,.078,.082);
+      block(cream,0,.043,.042,.035,.034,.005);
+      break;
+    case 'house-roof':
+      roof(.035);
       break;
     case 'dinosaur':
       round(paint,0,.071,-.011,.045,.041,.073);

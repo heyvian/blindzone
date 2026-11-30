@@ -5,6 +5,7 @@ export const exterior = {
   '2023 Chevrolet Suburban': {grille:'chevrolet', lamps:'split', tail:'tall', roof:[.18,.93,.91], shoulder:.87, rails:true, chrome:0xbbbfc0},
   '2016 Cadillac Escalade': {grille:'shield', lamps:'vertical', tail:'blade', roof:[.18,.91,.91], shoulder:.92, rails:true, chrome:0xd5d6d6},
   '2019 Ford F-150 SuperCrew': {grille:'ford', lamps:'bracket', tail:'truck', roof:[.22,.88,.89], shoulder:.90, rails:false, chrome:0xe1e1df},
+  'Lifted Ford Super Duty': {grille:'ford', lamps:'bracket', tail:'truck', roof:[.15,.94,.94], shoulder:.97, rails:false, chrome:0xa6acb1, lifted:true},
   '2019 Ford Explorer': {grille:'mesh', lamps:'wing', tail:'horizontal', roof:[.23,.84,.88], shoulder:.92, rails:true, chrome:0xaeb7bb},
   '2016 Jeep Renegade': {grille:'slots', lamps:'round', tail:'cross', roof:[.17,.91,.93], shoulder:.89, rails:true, chrome:0x919397},
   '2019 GMC Terrain': {grille:'gmc', lamps:'hook', tail:'hook', roof:[.25,.86,.88], shoulder:.86, rails:true, chrome:0xbbbfc2},

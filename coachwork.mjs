@@ -13,6 +13,7 @@ const profiles={
   '2016 Cadillac Escalade': {color:0x2d3238,a:.105,b:[.56,.56],c:[.75,.755],d:[.985,.944],belt:[0,.005,.014,.02],roof:.87,round:.11,hip:.034,arch:.021,spokes:7,split:.14},
   '2023 Chevrolet Suburban':{color:0x43655c,a:.138,b:[.527,.54],c:[.718,.729],d:[.986,.942],belt:[0,.007,.030,.055],roof:.89,round:.14,hip:.055,arch:.026,spokes:6,split:.22},
   '2019 Ford F-150 SuperCrew':{color:0xa34236,a:.113,b:[.482,.479],c:null,d:[.672,.657],belt:[0,-.060,.010,.012],roof:.89,round:.095,hip:.056,arch:.020,spokes:6,split:.08},
+  'Lifted Ford Super Duty':{color:0x26303a,a:.097,b:[.493,.486],c:null,d:[.671,.660],belt:[0,-.028,.009,.008],roof:.93,round:.066,hip:.041,arch:.045,spokes:8,split:.065,tread:true},
   '2019 Ford Explorer':{color:0x496783,a:.145,b:[.565,.584],c:[.755,.744],d:[.989,.904],belt:[0,.010,.039,.092],roof:.84,round:.17,hip:.047,arch:.041,spokes:5,split:.22},
   '2016 Jeep Renegade':{color:0xc54933,a:.102,b:[.571,.578],c:[.795,.769],d:[.975,.922],belt:[0,.016,.026,.055],roof:.89,round:.16,hip:.052,arch:.070,spokes:5,split:.04},
   '2019 GMC Terrain':{color:0x527485,a:.146,b:[.535,.563],c:[.733,.726],d:[.977,.880],belt:[0,.002,.027,.127],roof:.82,round:.17,hip:.053,arch:.038,spokes:6,split:.18},
@@ -44,6 +45,7 @@ const surface=(color,roughness,metalness=0)=>new T.MeshStandardMaterial({color,r
 const plastic=surface(0x262d33,.66);
 const seam=surface(0x263037,.63);
 const tires=surface(0x24282b,.86);
+const treadRubber=surface(0x343940,.91);
 const wheelDark=surface(0x383e45,.41,.56);
 const wheelFace=surface(0xc0c6ca,.23,.78);
 const rotor=surface(0x767e82,.46,.57);
@@ -55,6 +57,9 @@ const clearGlass=new T.MeshPhysicalMaterial({color:0x9ab6bc,roughness:.13,metaln
   transparent:true,opacity:.36,depthWrite:false,side:T.DoubleSide});
 const privacyGlass=surface(0x293b49,.16,.38);
 const mirror=surface(0xb0c2cd,.1,.9);
+const frameSteel=surface(0x30353c,.64,.22);
+const suspensionSteel=surface(0x7a848d,.46,.57);
+const dampers=surface(0x657d91,.38,.45);
 
 function grid(parent,mat,cols,rows,at,triangles) {
   const xyz=[],uv=[],idx=[],points=[];
@@ -78,6 +83,17 @@ function oval(parent,mat,x,y,z,rx,ry,rz) {
   const m=new T.Mesh(new T.SphereGeometry(1,20,10),mat);
   m.position.set(x,y,z);m.scale.set(rx,ry,rz);parent.add(m);return m;
 }
+function block(parent,mat,x,y,z,w,h,d){
+  const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),mat);
+  mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+function rod(parent,mat,a,b,radius){
+  const axis=b.clone().sub(a);
+  const mesh=new T.Mesh(new T.CylinderGeometry(radius,radius,axis.length(),10),mat);
+  mesh.position.copy(a).lerp(b,.5);
+  mesh.quaternion.setFromUnitVectors(vec(0,1,0),axis.normalize());
+  parent.add(mesh);
+}
 function patch(parent,mat,a,b,c,d) {
   grid(parent,mat,3,2,(u,v)=>a.clone().lerp(b,u).lerp(d.clone().lerp(c,u),v));
 }
@@ -89,16 +105,41 @@ function curve(keys,x){
   return keys.at(-1)[1];
 }
 
+function tireLugs(parent,s,x,y,z,R,half){
+  const vertices=[];
+  function quad(a,b,c,d){
+    if(s>0)vertices.push(...a,...d,...b,...b,...d,...c);
+    else vertices.push(...a,...b,...d,...b,...c,...d);
+  }
+  const point=(offset,angle,r)=>[x+s*half*offset,y+r*Math.cos(angle),z+r*Math.sin(angle)];
+  for(let i=0;i<38;i++)for(const lane of [-1,0,1]){
+    const center=lane*.53,angle=2*Math.PI*(i+Math.abs(lane)*.30)/38;
+    const a=(t,r)=>point(center-.22,angle+t-.018*lane,r),b=(t,r)=>point(center+.22,angle+t+.018*lane,r);
+    for(const [start,end] of [[-.053,0],[0,.053]]){
+      quad(a(start,R),b(start,R),b(end,R),a(end,R));
+      quad(a(start,R*.964),a(start,R),a(end,R),a(end,R*.964));
+      quad(b(start,R),b(start,R*.964),b(end,R*.964),b(end,R));
+    }
+    quad(a(-.053,R),a(-.053,R*.964),b(-.053,R*.964),b(-.053,R));
+    quad(b(.053,R),b(.053,R*.964),a(.053,R*.964),a(.053,R));
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geometry.computeVertexNormals();
+  parent.add(new T.Mesh(geometry,treadRubber));
+}
+
 function wheel(parent,s,x,y,z,R,design){
-  const half=R*.30;
+  const half=R*(design.tread?.37:.30),surfaceR=R*(design.tread?.974:1);
   function radial(a,r,offset){return vec(x+s*offset,y+r*Math.cos(a),z+r*Math.sin(a));}
   // A broad, nearly cylindrical tread and a rounded shoulder meet a recessed rim.
   const contour=[[-1,.60],[-1,.83],[-.92,.945],[-.72,.992],[-.53,1],[.53,1],[.72,.992],[.92,.945],[1,.83],[.97,.65]];
   for(let i=1;i<contour.length;i++){
     const [a,b]=contour.slice(i-1,i+1);
-    grid(parent,tires,64,1,(u,v)=>radial(u*2*Math.PI,R*mix(a[1],b[1],v),half*mix(a[0],b[0],v)));
+    grid(parent,tires,64,1,(u,v)=>radial(u*2*Math.PI,surfaceR*mix(a[1],b[1],v),half*mix(a[0],b[0],v)));
   }
-  const rim=design.spokes===7?.73:.68;
+  if(design.tread)tireLugs(parent,s,x,y,z,R,half);
+  const rim=design.tread?.55:design.spokes===7?.73:.68;
   for(const [inner,outer,offset,mat] of [[0,rim,.49,wheelDark],[.15,.49,.68,rotor],[rim-.032,rim,.99,chrome],[0,.18,1.03,wheelFace],[0,.075,1.04,wheelDark]]){
     grid(parent,mat,48,1,(u,v)=>radial(u*2*Math.PI,R*mix(inner,outer,v),half*offset));
   }
@@ -112,6 +153,38 @@ function wheel(parent,s,x,y,z,R,design){
       });
     }
     oval(parent,chrome,x+s*half*1.06,y+R*.101*Math.cos(a),z+R*.101*Math.sin(a),.006,.009,.009);
+  }
+}
+
+function liftedChassis(parent,axles,L,R,sill,track){
+  const frameY=sill-.08;
+  const frameWidth=track*.59;
+  for(const side of [-1,1]){
+    const x=side*frameWidth;
+    block(parent,frameSteel,x,frameY,-L*.51,.10,.17,L*.87);
+    block(parent,frameSteel,x*.91,frameY-.045,-L*.51,.16,.10,L*.73);
+  }
+  for(const distance of [axles[0]-.42,(axles[0]+axles[1])/2,axles[1]+.36])
+    block(parent,frameSteel,0,frameY-.04,-distance,frameWidth*2.18,.09,.14);
+  for(const [index,distance] of axles.entries()){
+    const z=-distance,offset=index===0?-.14:0;
+    rod(parent,frameSteel,vec(-track*.95,R,z),vec(track*.95,R,z),.056);
+    oval(parent,frameSteel,offset,R-.015,z,.173,.149,.126);
+    oval(parent,suspensionSteel,offset,R-.015,z+.089,.103,.115,.045);
+    const driveZ=index===0?-L*.47:-L*.56;
+    rod(parent,frameSteel,vec(offset,R,z),vec(0,frameY-.025,driveZ),.037);
+    for(const side of [-1,1]){
+      const x=side*track*.73;
+      const springBottom=R+.035,springTop=sill+.19;
+      rod(parent,suspensionSteel,vec(x,R,z-.09),vec(x*.86,springTop,z+.075),.025);
+      rod(parent,dampers,vec(x,R+.085,z-.063),vec(x*.90,sill+.085,z+.039),.049);
+      const coil=samples(46,t=>{
+        const angle=2*Math.PI*5*t;
+        return vec(x+Math.cos(angle)*.077,mix(springBottom,springTop,t),z+.075+Math.sin(angle)*.077);
+      });
+      tube(parent,coil,suspensionSteel,.014);
+      rod(parent,frameSteel,vec(x,R-.044,z+.04),vec(x*.71,frameY-.025,z+(index===0?-.64:.59)),.045);
+    }
   }
 }
 
@@ -138,8 +211,9 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
   const H=Math.max(p.height*inch,sizes.hoodRear+.24),R=p.tireDiameter*inch/2;
   // Keep the roof and glass constructible even with very long custom hoods.
   const hood=sizes.length, q=hood/L, axles=[p.frontAxle*inch,(p.frontAxle+p.wheelbase)*inch];
-  const pickup=p.body==='pickup',sedan=p.body==='sedan',van=p.body==='van';
-  const fender=R*1.07+.018, sill=R*(pickup?1.01:sedan?.55:van?.63:.83);
+  const pickup=p.body==='pickup',sedan=p.body==='sedan',van=p.body==='van',lifted=style.lifted;
+  const fender=R*(lifted?1.23:1.07)+.018, sill=R*(lifted?1.45:pickup?1.01:sedan?.55:van?.63:.83);
+  const wheelTrack=W-R*(lifted?.19:.34)-.018;
   const tailH=pickup?sizes.hoodRear*.98:sedan?H*.64:sizes.hoodRear+k.belt[3];
   const B=Math.max(k.b[0],q+(1-q)*.25),C=k.c?Math.max(k.c[0],B+.07):null;
   const D=Math.max(k.d[0],(C??B)+.075),end=Math.min(.995,D);
@@ -192,7 +266,7 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
         return vec(p.x-s*.215,R+r*Math.sin(angle),-a-r*Math.cos(angle));
       });
       const steering=new T.Group(),roll=new T.Group();
-      steering.position.set(s*(W-R*.34-.018),R,-a);
+      steering.position.set(s*wheelTrack,R,-a);
       steering.add(roll);g.add(steering);
       wheel(roll,s,0,0,0,R,k);
       batchOpaque(roll);
@@ -222,6 +296,16 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
     grid(g,fasciaArt(style.grille,style.tail,!front),38,18,(u,t)=>face(front,(front?1:-1)*(u*2-1),t,.0045));
     tube(g,samples(38,u=>face(front,(2*u-1)*.963,.112,.007)),plastic,.015);
   }
+  if(lifted){
+    liftedChassis(g,axles,L,R,sill,wheelTrack);
+    block(g,frameSteel,0,sill+.035,-.071,W*1.76,.133,.24);
+    block(g,chrome,0,sill+.086,.038,W*1.65,.031,.042);
+    for(const s of [-1,1]){
+      block(g,plastic,s*W*.88,sill+.032,-.137,.217,.166,.255);
+      tube(g,[vec(s*.25,sill-.045,.024),vec(s*.25,sill-.103,.075),vec(s*.15,sill-.112,.076),
+        vec(s*.143,sill-.052,.027)],frameSteel,.018);
+    }
+  }
   const grille=grilles[style.grille];
   if(grille){
     const [a,b,hi,lo,bars]=grille;
@@ -239,7 +323,13 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
   }
   for(const s of [-1,1]){
     const lightPath=(points,mat,r)=>tube(g,points.map(([x,y])=>face(true,s*x,y,.012)),mat,r);
-    if(style.lamps==='vertical'){
+    if(lifted){
+      lightPath([[.746,.931],[.921,.922],[.935,.565],[.783,.519],[.757,.579]],daylight,.015);
+      for(const y of [.663,.800]){
+        const p=face(true,s*.834,y,.014);
+        oval(g,chrome,p.x,p.y,p.z,.065,.037,.017);
+      }
+    }else if(style.lamps==='vertical'){
       lightPath([[.858,.943],[.890,.82],[.882,.56],[.852,.34]],daylight,.013);
       for(let j=0;j<4;j++){
         const p=face(true,s*.806,.864-j*.066,.010);
@@ -311,14 +401,24 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
     const flank=samples(34,u=>sideAt(mix(axles[0]+fender*.66,L*.96,u),.81+.04*Math.cos(u*4),s,.002));
     tube(g,flank,paint,k.hip*.19);
     const mount=windowBottom((A+.047)*L,s);
-    tube(g,[mount,vec(s*(W+.047),mount.y+.085,mount.z-.045)],plastic,.026);
-    const mirrorAt=(u,t)=>{
-      const angle=u*2*Math.PI,e=Math.max(.12,Math.sin(t*Math.PI)**.34);
-      return vec(s*(W+.083)+.112*e*Math.sign(Math.cos(angle))*Math.abs(Math.cos(angle))**.63,
-        mount.y+.098+.077*(2*t-1),mount.z-.047+.085*e*Math.sin(angle));
-    };
-    grid(g,paint,24,8,mirrorAt);
-    oval(g,mirror,s*(W+.083),mount.y+.10,mount.z-.123,.091,.055,.013);
+    if(lifted){
+      const x=s*(W+.234),y=mount.y+.167,z=mount.z-.058;
+      for(const height of [-.051,.065])
+        rod(g,plastic,mount.clone().add(vec(0,.076+height,0)),vec(x,y+height,z),.024);
+      block(g,plastic,x,y,z,.219,.294,.120);
+      block(g,mirror,x,y+.040,z-.063,.192,.173,.014);
+      oval(g,mirror,x,y-.098,z-.067,.090,.041,.014);
+      block(g,amber,x+s*.104,y+.034,z+.033,.020,.066,.057);
+    }else{
+      tube(g,[mount,vec(s*(W+.047),mount.y+.085,mount.z-.045)],plastic,.026);
+      const mirrorAt=(u,t)=>{
+        const angle=u*2*Math.PI,e=Math.max(.12,Math.sin(t*Math.PI)**.34);
+        return vec(s*(W+.083)+.112*e*Math.sign(Math.cos(angle))*Math.abs(Math.cos(angle))**.63,
+          mount.y+.098+.077*(2*t-1),mount.z-.047+.085*e*Math.sin(angle));
+      };
+      grid(g,paint,24,8,mirrorAt);
+      oval(g,mirror,s*(W+.083),mount.y+.10,mount.z-.123,.091,.055,.013);
+    }
     if(van)tube(g,[sideAt(L*.72,.83,s,.007),sideAt(L*.79,.84,s,.007),sideAt(L*.91,.84,s,.007)],seam,.010);
     if(style.grille==='shield'||style.grille==='chevrolet'||pickup){
       const run=samples(18,u=>sideAt(mix(axles[0]+fender+.018,axles[1]-fender-.018,u),.12,s,.025));
@@ -368,6 +468,11 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
     const d=mix(Ar,Dr,t)*L,s=u*2-1,p=upper(d,1);
     return vec(p.x*s,p.y+.039*(1-Math.pow(Math.abs(s),5)),-d);
   });
+  if(lifted){
+    const markerDepth=(Ar+.035)*L;
+    for(const x of [-.54,-.27,0,.27,.54])
+      oval(g,amber,x,top(markerDepth)+.008,-markerDepth,.061,.021,.041);
+  }
   if(style.rails)for(const s of [-1,1])tube(g,samples(18,t=>{
     const d=mix(Ar+.019,Dr-.016,t)*L;
     return vec(s*W*k.roof*.81,top(d)+.025*Math.min(1,t*12,(1-t)*12),-d);

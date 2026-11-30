@@ -2,24 +2,30 @@
 // grip in the palm. Ground toys meet the reaching hand at these contact points.
 export const heldGrip={
   pinwheel:[0,.054,0],binoculars:[0,.029,-.004],bubbles:[0,.049,0],
-  plane:[0,.036,-.043],blaster:[0,.050,-.024],doll:[0,.038,-.022],book:[0,.013,-.064]
+  plane:[0,.036,-.043],blaster:[0,.050,-.024],doll:[0,.038,-.022],book:[0,.013,-.064],
+  seedlings:[.075,.060,.023],tablet:[.077,.015,-.048],clipboard:[.079,.012,-.052],
+  'house-blocks':[.089,.047,-.067],story:[0,0,0]
 };
 export const floorGrip={
   ball:[0,.148,-.061],truck:[0,.108,-.042],boat:[0,.058,-.073],
   dinosaur:[0,.112,-.019],pinecone:[0,.079,0],book:[.078,.041,.011],
-  blocks:[-.067,.121,.013],chalk:[0,.034,0]
+  blocks:[-.067,.121,.013],chalk:[0,.034,0],
+  seedlings:[.076,.072,.026],tablet:[.042,.050,.003],clipboard:[.023,.049,-.011],
+  'house-blocks':[.089,.045,-.082],story:[0,.070,.021]
 };
 export const twoHands=(pose,prop)=>pose===1&&(prop==='ball'||prop==='truck')||
-  prop==='binoculars'||pose===4&&prop==='book';
+  prop==='binoculars'||prop==='story'||pose===4&&prop==='book';
 
 const ease=(x)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const hold=(t,start,up,down,end)=>ease((t-start)/(up-start))*(1-ease((t-down)/(end-down)));
 const circle=2*Math.PI;
 const step=(x,y,z,pitch=0,yaw=0,roll=0)=>({x,y,z,pitch,yaw,roll});
+const detailStep=(...args)=>({...step(...args),detail:true});
 const limits={
   plane:.125,doll:.073,truck:.117,boat:.107,chalk:.057,bucket:.098,
   blocks:.105,dinosaur:.091,blaster:.100,bubbles:.068,ball:.108,
-  book:.065,pinecone:.071,pinwheel:.038,binoculars:.034
+  book:.065,pinecone:.071,pinwheel:.038,binoculars:.034,
+  seedlings:.065,tablet:.044,clipboard:.052,'house-blocks':.085,story:.12
 };
 export const reachBudget=prop=>limits[prop]??.065;
 
@@ -56,6 +62,27 @@ export function playStep(prop,pose,time,aimYaw=0,aimPitch=0){
       const t=time%3.28,lift=hold(t,.23,.82,1.16,1.87);
       const across=hold(t,.57,1.34,1.89,2.76);
       return step(.083*across,.055*lift,-.015*across,0,.19*across);
+    }
+    case 'house-blocks': {
+      const t=time%3.88,lift=hold(t,.41,1.20,1.56,2.34),align=hold(t,.83,1.36,1.69,2.02);
+      return detailStep(.014*align,.070*lift,-.035*align,0,.25*align);
+    }
+    case 'seedlings': {
+      const t=time%4.48,lift=hold(t,.51,1.30,1.89,2.61),turn=hold(t,1.05,1.48,2.09,2.47);
+      return detailStep(.024*turn,.055*lift,-.028*turn,-.11*turn,.15*turn);
+    }
+    case 'tablet': {
+      const t=time%3.32,draw=hold(t,.24,.71,1.89,2.43),lift=hold(t,1.83,2.16,2.51,2.96);
+      return detailStep(-.035*draw,.014*lift,.012*draw*Math.sin(t*10),0,.16*draw);
+    }
+    case 'clipboard': {
+      const t=time%3.57,draw=hold(t,.35,1.15,1.50,2.10),lift=hold(t,1.46,1.85,2.16,2.61);
+      return detailStep(-.042*draw,.021*lift,.019*draw,0,-.24*draw);
+    }
+    case 'story': {
+      const t=time%3.82,beat=hold(t,.25,1.03,1.28,1.90),turn=hold(t,1.76,2.34,2.57,3.29);
+      return step(.038*(beat-turn),.091*beat+.064*turn,.031*beat-.025*turn,
+        -.18*beat,.31*(beat-turn),.18*(beat-turn));
     }
     case 'book': {
       const t=time%4.20;

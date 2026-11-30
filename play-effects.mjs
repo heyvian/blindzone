@@ -87,7 +87,7 @@ export function makePlacementEffects(root,soundButton) {
       voice(at,.205+machine*.19,{motor:true,pitch:47+beat*6+syllable*5,strength:.07*machine});
     }
   }
-  function reaction(kind){
+  function reaction(kind,strength=1){
     if(muted||audio?.state!=='running')return;
     const notes={
       water:[['sine',680,460,0,.14],['triangle',740,230,.61,.19]],
@@ -95,11 +95,16 @@ export function makePlacementEffects(root,soundButton) {
       blocks:[['triangle',502,167,0,.10],['square',432,228,.11,.12],['sawtooth',168,286,.27,.25],['square',294,135,.48,.23]],
       ears:[['sine',734,388,0,.12],['triangle',301,789,.18,.30],['sine',914,642,.44,.22]],
       pinwheel:[['triangle',272,512,0,.12],['triangle',458,763,.13,.13],['sine',890,561,.29,.29]],
+      lecture:[['triangle',206,139,0,.149],['sine',173,126,.19,.107],
+        ['triangle',226,195,.32,.079],['triangle',186,134,.43,.149]],
+      story:[['triangle',208,317,0,.14],['triangle',345,279,.142,.112],['triangle',246,186,.28,.22]],
       plane:[['triangle',391,741,0,.15],['sine',672,1101,.16,.24],['sine',1029,497,.40,.23]],
+      dino:[['sine',100,62,0,.17],['triangle',185,318,.14,.29],['sawtooth',263,88,.35,.32]],
       bucket:[['triangle',439,286,0,.19],['sine',217,141,.046,.17]],
       blockCatch:[['triangle',568,313,0,.15],['sine',401,212,.078,.21]],
       balloonCatch:[['triangle',592,810,0,.12],['sine',748,512,.14,.28]],
-      planeCatch:[['triangle',328,519,0,.11],['sine',605,331,.085,.24]]
+      planeCatch:[['triangle',328,519,0,.11],['sine',605,331,.085,.24]],
+      dinoCatch:[['triangle',184,432,0,.15],['square',403,148,.14,.24]]
     };
     const now=audio.currentTime;
     for(const [wave,pitch,fall,delay,duration] of notes[kind]){
@@ -108,7 +113,7 @@ export function makePlacementEffects(root,soundButton) {
       osc.frequency.setValueAtTime(pitch,start);
       osc.frequency.exponentialRampToValueAtTime(fall,start+duration);
       gain.gain.setValueAtTime(.0001,start);
-      gain.gain.exponentialRampToValueAtTime(.064,start+.012);
+      gain.gain.exponentialRampToValueAtTime(.064*strength,start+.012);
       gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
       osc.connect(gain);gain.connect(audio.destination);
       osc.start(start);osc.stop(start+duration+.01);

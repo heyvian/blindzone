@@ -17,9 +17,9 @@ export const contours={
     [-.31,.95,.97,.002],[-.08,.89,.87,-.055],[.20,.83,.71,-.16],[.57,.75,.49,-.29],[.82,.68,.38,-.36],[1,.54,.31,-.39]]
 };
 const models=new Map();
-function loft(key){
+function loft(key,rings=contours[key]){
   if(models.has(key))return models.get(key);
-  const rings=contours[key],cols=24,pts=[],uv=[],idx=[];
+  const cols=24,pts=[],uv=[],idx=[];
   const rows=[[-1,0,0,rings[0][3]],...rings,[1,0,0,rings.at(-1)[3]]];
   rows.forEach(([y,w,d,z],j)=>{
     for(let i=0;i<=cols;i++){
@@ -111,23 +111,51 @@ export function support(kind,nx,ny,nz) {
   for(const [y,w,d,z] of contours[kind])far=Math.max(far,ny*y+nz*z+Math.hypot(nx*w,nz*d));
   return far;
 }
-function hairMesh(scalp,style,type,features) {
-  const key=['hair',type,features,style].join(':');if(models.has(key))return models.get(key);
-  const xyz=[],uv=[],index=[],w=40,h=12;
-  for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
+const haircuts={
+  solveig:{depth:1.59,sweep:.05,lift:.052},
+  fawn:{depth:1.72,sweep:.035,lift:.044},
+  victoria:{depth:1.67,sweep:-.155,lift:.074},
+  kelly:{depth:1.63,sweep:.082,lift:.063}
+};
+function hairMesh(scalp,style,type,features,character) {
+  const cut=haircuts[character];
+  const key=['hair',type,features,cut?character:style].join(':');if(models.has(key))return models.get(key);
+  const w=40,h=12,baseLift=cut?.lift??(style===1?.062:.033);
+  const [,crownZ]=scalp(1,w/4);
+  const xyz=[0,1.054+baseLift,crownZ],uv=[.5,1],index=[];
+  for(let i=0;i<w;i++)index.push(0,i+1,i+2);
+  for(let j=1;j<=h;j++)for(let i=0;i<=w;i++){
     const a=i*2*Math.PI/w,front=Math.cos(a),u=j/h;
     const fringe=style===0?.082*Math.sin(a*3+.5):style===1?.060*Math.sin(a*8):style===5?.10*Math.cos(a*2):.038*Math.cos(a*5);
-    const end=(style>=5?1.66:1.49)-.50*front+fringe;
+    const end=cut?cut.depth-.58*front+cut.sweep*Math.sin(a): (style>=5?1.66:1.49)-.50*front+fringe;
     const lat=u*end,y=1.018*Math.cos(lat),[x,z]=scalp(y,i);
-    const lift=(style===1?.062:.033)+.013*Math.sin(a*(style===1?14:9)+u*13);
+    const lift=baseLift+(cut?.006*Math.cos(a*11+u*3):.013*Math.sin(a*(style===1?14:9)+u*13));
     xyz.push(x+Math.sin(a)*lift*Math.sin(lat),y+.036+lift*Math.cos(lat),z+front*lift*Math.sin(lat));
     uv.push(i/w,1-u);
-    if(i<w&&j<h){const n=j*(w+1)+i;index.push(n,n+w+1,n+1,n+1,n+w+1,n+w+2);}
+    if(i<w&&j<h){const n=1+(j-1)*(w+1)+i;index.push(n,n+w+1,n+1,n+1,n+w+1,n+w+2);}
   }
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);g.computeVertexNormals();g.userData.reusable=true;models.set(key,g);return g;
 }
-export function hairLocks(style){
+const namedLocks={
+  solveig:[-1,1].flatMap(side=>Array.from({length:8},(_,i)=>[
+    side*(.79+.049*(i%2)+.042*Math.sin(i*.67)),.26-i*.211,-.40+i*.067,
+    .178-i*.010,.179-i*.006,.176-i*.009
+  ])),
+  fawn:[[-.35,-.55,-.69,.40,.67,.22],[.35,-.55,-.69,.40,.67,.22],
+    [-.77,-.43,-.43,.22,.89,.28],[.77,-.43,-.43,.22,.89,.28]],
+  victoria:[[0,-.34,-.68,.74,.75,.30],...[-1,1].flatMap(side=>[
+    [side*.77,.18,-.40,.28,.49,.30],[side*.78,-.21,-.50,.25,.54,.28],
+    [side*.70,-.69,-.58,.24,.53,.25]
+  ])],
+  kelly:[[-.37,-.27,-.69,.43,.43,.22],[.37,-.27,-.69,.43,.43,.22],...[-1,1].flatMap(side=>[
+    [side*.79,.16,-.39,.22,.38,.26],[side*.75,-.08,-.44,.21,.34,.25],
+    [side*.80,-.36,-.46,.20,.26,.24],[side*.72,-.53,-.47,.20,.23,.24]
+  ])],
+  odin:[]
+};
+export function hairLocks(style,character){
+  if(Object.hasOwn(namedLocks,character))return namedLocks[character];
   switch(style){
     case 2: return [-1,1].flatMap(s=>[
       [s*.74,.28,-.38,.22,.22,.22],[s*.78,.03,-.42,.17,.20,.18],[s*.80,-.22,-.48,.115,.20,.13]
@@ -143,13 +171,127 @@ export function hairLocks(style){
 }
 const glassesRim=new T.TorusGeometry(1,.10,7,24);
 glassesRim.userData.reusable=true;
-function cartoonFace(g,skin,hair,eyes,expression,glasses,features){
+const braidHair=new T.MeshStandardMaterial({color:0xb45531,roughness:.69});
+const braidShade=new T.MeshStandardMaterial({color:0x974428,roughness:.71});
+const braidTie=new T.MeshStandardMaterial({color:0xe5b855,roughness:.65});
+const namedHair={
+  solveig:braidHair,
+  fawn:new T.MeshStandardMaterial({color:0x201c21,roughness:.61}),
+  victoria:new T.MeshStandardMaterial({color:0x211c23,roughness:.57})
+};
+const frames={
+  odin:new T.MeshStandardMaterial({color:0x161719,roughness:.42}),
+  kelly:new T.MeshStandardMaterial({color:0x473e32,roughness:.46}),
+  alix:new T.MeshStandardMaterial({color:0x592d46,roughness:.44})
+};
+const sportsLens=new T.MeshStandardMaterial({color:0x202c38,roughness:.24});
+const fawnHead=contours.head.map(([y,w,d,z])=>[
+  y,w*(y===-.68?1.07:y===-.35?1.055:1),d,z
+]);
+const straightHairProfile=[
+  [-1,.36,.38,0],[-.95,.68,.65,0],[-.80,.84,.83,0],[-.52,.93,.93,0],
+  [-.16,1,1,0],[.30,.99,.96,0],[.65,.86,.81,0],[.87,.62,.64,0],[1,.18,.25,0]
+];
+
+function accessoryTube(key,points,thickness,closed=false){
+  if(!models.has(key)){
+    const curve=new T.CatmullRomCurve3(points,closed);
+    const geometry=new T.TubeGeometry(curve,points.length,thickness,6,closed);
+    geometry.userData.reusable=true;
+    models.set(key,geometry);
+  }
+  return models.get(key);
+}
+function characterGlasses(g,character,features,spacing,y,frontAt){
+  const material=frames[character],key='eyewear:'+character+':'+features;
+  const sporty=character==='odin',upswept=character==='alix';
+  const bridgeY=y+(sporty?.089:.031);
+  let bridgeWidth=.10;
+  for(const side of [-1,1]){
+    const points=[];
+    if(sporty){
+      // The sloped ends wrap close around the front contour toward the ears.
+      const top=[],bottom=[],positions=[],indices=[];
+      for(let i=0;i<=12;i++){
+        const t=i/12,x=side*(.065+.72*t),curve=Math.sin(Math.PI*t);
+        const upper=y+.08+.055*curve-.033*t;
+        const lower=y+.045-.158*curve-.05*t;
+        top.push(new T.Vector3(x,upper,frontAt(x,upper)+.082));
+        bottom.push(new T.Vector3(x,lower,frontAt(x,lower)+.082));
+      }
+      for(let i=0;i<top.length;i++){
+        positions.push(...top[i],...bottom[i]);
+        if(i+1===top.length)continue;
+        const a=i*2;
+        if(side===1)indices.push(a,a+1,a+2,a+2,a+1,a+3);
+        else indices.push(a,a+2,a+1,a+2,a+3,a+1);
+      }
+      const lensKey=key+':lens:'+side;
+      if(!models.has(lensKey)){
+        const lens=new T.BufferGeometry();
+        lens.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+        lens.setIndex(indices);
+        lens.computeVertexNormals();
+        lens.userData.reusable=true;
+        models.set(lensKey,lens);
+      }
+      g.add(new T.Mesh(models.get(lensKey),sportsLens));
+      points.push(...top,...bottom.reverse());
+      bridgeWidth=.077;
+    }else{
+      const center=spacing+.021,width=upswept?.205:.192,height=upswept?.116:.119;
+      const round=value=>Math.sign(value)*Math.abs(value)**.68;
+      for(let i=0;i<24;i++){
+        const angle=i*Math.PI/12,horizontal=round(Math.cos(angle)),vertical=round(Math.sin(angle));
+        const x=side*(center+horizontal*width+(upswept?.024:0)*horizontal*vertical);
+        const zY=y+height*vertical+(upswept?.05:.009)*horizontal;
+        points.push(new T.Vector3(x,zY,frontAt(x,zY)+.073));
+      }
+      bridgeWidth=center-width+.014;
+    }
+    g.add(new T.Mesh(accessoryTube(key+':rim:'+side,points,sporty?.028:.021,true),material));
+    const outer=points.reduce((edge,point)=>Math.abs(point.x)>Math.abs(edge.x)?point:edge);
+    const temple=[outer,new T.Vector3(side*.916,outer.y-.043,outer.z*.43),new T.Vector3(side*.945,outer.y-.060,-.065)];
+    g.add(new T.Mesh(accessoryTube(key+':temple:'+side,temple,.023),material));
+  }
+  const bridge=[-1,0,1].map(step=>{
+    const x=step*bridgeWidth,height=bridgeY-.028*Math.abs(step);
+    return new T.Vector3(x,height,frontAt(x,height)+.072);
+  });
+  g.add(new T.Mesh(accessoryTube(key+':bridge',bridge,sporty?.035:.019),material));
+}
+function talkingMouth(g,features,frontAt){
+  const y=-.356,z=frontAt(0,y)+.029,key='mouth:odin:'+features;
+  if(!models.has(key)){
+    const points=[0,0,0],triangles=[],segments=24;
+    for(let i=0;i<segments;i++){
+      const angle=i*2*Math.PI/segments,sine=Math.sin(angle);
+      const x=.105*Math.cos(angle),dy=(sine>=0?.030:.045)*sine+.015*(x/.105)**2;
+      points.push(x,dy,frontAt(x,y+dy)+.029-z);
+      triangles.push(0,i+1,(i+1)%segments+1);
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geometry.setIndex(triangles);
+    geometry.computeVertexNormals();
+    geometry.userData.reusable=true;
+    models.set(key,geometry);
+  }
+  const mouth=new T.Group();
+  mouth.name='Talking mouth';
+  mouth.position.set(0,y,z);
+  mouth.userData.channel='mouth';
+  mouth.add(new T.Mesh(models.get(key),pupil));
+  g.add(mouth);
+  return mouth;
+}
+function cartoonFace(g,skin,hair,eyes,expression,glasses,features,character){
   const squash=[.92,.97,.89,1][features%4];
-  const head=new T.Mesh(loft('head'),skin);
+  const rings=character==='fawn'?fawnHead:contours.head;
+  const head=new T.Mesh(loft(character==='fawn'?'head:fawn':'head',rings),skin);
   head.scale.set(squash,1,.90);
   g.add(head);
   function profileAt(y){
-    const rings=contours.head;
     const i=rings.findIndex(ring=>ring[0]>=y);
     const b=rings[i<0?rings.length-1:Math.max(1,i)],a=rings[rings.indexOf(b)-1];
     const t=T.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);
@@ -166,52 +308,73 @@ function cartoonFace(g,skin,hair,eyes,expression,glasses,features){
     const smiling=expression==='laughing';
     dot(eyes,pupil,x,0,z+.008,.071,smiling?.062:.092,.032).rotation.y=side*.27;
     dot(eyes,white,x-.014,.023,z+.033,.017,.017,.011);
-    const brow=dot(g,hair,x,y+.177,frontAt(x,y+.177)+.013,.094,.022,.027);
+    const fullerBrow=character==='victoria';
+    const brow=dot(g,hair,x,y+.177,frontAt(x,y+.177)+.013,fullerBrow?.110:.094,fullerBrow?.031:.022,.027);
     brow.rotation.z=side*(expression==='worried'?-.25:.12);
     dot(g,skin,side*squash*.897,-.097,-.053,.122,.166,.097);
-    if(glasses){
+    if(glasses&&!frames[character]){
       const rim=new T.Mesh(glassesRim,hair);
       rim.position.set(x,y,z+.068);rim.scale.set(.153,.128,.10);g.add(rim);
     }
   }
-  if(glasses)dot(g,hair,0,y+.023,frontAt(0,y)+.018,.153,.014,.019);
+  if(frames[character])characterGlasses(g,character,features,spacing,y,frontAt);
+  else if(glasses)dot(g,hair,0,y+.023,frontAt(0,y)+.018,.153,.014,.019);
   const noseY=-.094,noseWidth=[.092,.114,.104,.119][features%4];
   dot(g,skin,0,noseY,frontAt(0,noseY)+.002,noseWidth,.081,.078);
-  const sign=expression==='worried'?-1:1;
-  const breadth=expression==='laughing'?.141:.107;
-  const key=['smile',features,expression].join(':');
-  if(!models.has(key)){
-    const curve=new T.CatmullRomCurve3([-1,-.50,0,.50,1].map(step=>{
-      const x=step*breadth,y=-.366+sign*.041*step*step;
-      return new T.Vector3(x,y,frontAt(x,y)+.005);
-    }));
-    const smile=new T.TubeGeometry(curve,12,.012,6);
-    smile.userData.reusable=true;models.set(key,smile);
+  if(character==='odin')eyes.userData.mouth=talkingMouth(g,features,frontAt);
+  else{
+    const sign=expression==='worried'?-1:1;
+    const breadth=expression==='laughing'?.141:.107;
+    const key=['smile',features,expression,character==='fawn'?'fawn':''].join(':');
+    if(!models.has(key)){
+      const curve=new T.CatmullRomCurve3([-1,-.50,0,.50,1].map(step=>{
+        const x=step*breadth,y=-.366+sign*.041*step*step;
+        return new T.Vector3(x,y,frontAt(x,y)+.005);
+      }));
+      const smile=new T.TubeGeometry(curve,12,.012,6);
+      smile.userData.reusable=true;models.set(key,smile);
+    }
+    g.add(new T.Mesh(models.get(key),pupil));
   }
-  g.add(new T.Mesh(models.get(key),pupil));
   return (y,i)=>{
     const [w,d,z]=profileAt(y),angle=i*Math.PI/20;
     return [w*Math.sin(angle),z+d*Math.cos(angle)];
   };
 }
-export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false,glasses=false,features=0,type=3}){
+export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false,glasses=false,features=0,type=3,character}){
   const g=new T.Group();g.scale.setScalar(r);parent.add(g);
   const eyes=new T.Group();g.add(eyes);
+  if(!Object.hasOwn(namedLocks,character)&&character!=='alix')character=undefined;
   // Keep children's faces illustrated. The anatomy below the head still uses
   // real proportions and joint lengths. The adult driver has a separate face.
   const head=adult?headShape(type,features,true,expression):null;
-  const scalp=head?(y,index)=>scalpPoint(head,y,index):cartoonFace(g,skin,hair,eyes,expression,glasses,features);
-  const cap=new T.Mesh(hairMesh(scalp,style,adult?'adult':'child',features),hair);g.add(cap);
-  if(style===1){
+  const hairMaterial=namedHair[character]||hair;
+  const scalp=head?(y,index)=>scalpPoint(head,y,index):cartoonFace(g,skin,hairMaterial,eyes,expression,glasses,features,character);
+  if(character!=='odin'){
+    const cap=new T.Mesh(hairMesh(scalp,style,adult?'adult':'child',features,character),hairMaterial);
+    if(haircuts[character])cap.name='Hair ('+character+')';
+    g.add(cap);
+  }
+  if(style===1&&!namedLocks[character]){
     for(let ring=0;ring<3;ring++)for(let i=0;i<20;i++){
       const index=(i*2+ring)%40,lat=.30+ring*.25;
       const y=Math.cos(lat),[x,z]=scalp(y,index);
       dot(g,hair,x,y+.046,z,.107,.106+.018*Math.sin(i*2.4),.108);
     }
   }
-  for(const [x,y,z,w,h,d] of hairLocks(style)){
-    const lock=dot(g,hair,x,y,z,w,h,d);
+  const locks=hairLocks(style,character);
+  for(const [i,[x,y,z,w,h,d]] of locks.entries()){
+    let lock;
+    if(character==='fawn'&&i>=2){
+      lock=new T.Mesh(loft('hair:straightLock',straightHairProfile),hairMaterial);
+      lock.position.set(x,y,z);
+      lock.scale.set(w,h,d);
+      g.add(lock);
+    }else{
+      lock=dot(g,character==='solveig'&&i%2?braidShade:hairMaterial,x,y,z,w,h,d);
+    }
     lock.rotation.z=x*.12;
+    if(character==='solveig'&&i%8===7)dot(g,braidTie,x,y-.063,z,w*.94,.031,d*.94);
   }
   if(!head)return eyes;
   g.add(new T.Mesh(head.geometry,headMaterial(skin)));

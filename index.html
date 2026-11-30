@@ -30,9 +30,15 @@
     <div><label for="puzzleLevel" class="field-label">Puzzle</label><select id="puzzleLevel"></select></div>
     <div id="puzzlePressure" aria-label="Driver’s phone call" role="status"><span id="puzzleCaller"></span><strong id="puzzleDriver"></strong></div>
     <label id="puzzlePatience">Patience <meter id="patience" min="0" max="1" low=".3" high=".7" optimum="1" value="1"></meter></label>
+    <p id="puzzleGoal"></p>
+    <div class="puzzle-yard" role="status"><span id="puzzleYardProgress"></span><span id="puzzleYardStar" hidden>★ Yard full</span></div>
   </div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
+    <div id="puzzleEndpoints" class="puzzle-endpoints" aria-hidden="true" hidden>
+      <div id="puzzleStartPin" class="puzzle-pin" data-side="left" hidden><strong>Start</strong><span id="puzzleStartName"></span></div>
+      <div id="puzzleGoalPin" class="puzzle-pin puzzle-pin-goal" data-side="right" hidden><strong>Goal</strong><span id="puzzleGoalName"></span></div>
+    </div>
     <div class="score"><output id="score">0</output><div><span>kids hidden</span><small id="bestScore"></small></div></div>
     <button id="overview" hidden>Zoom out</button>
     <div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
@@ -43,7 +49,7 @@
     <section id="roundIntro" class="round-screen" aria-labelledby="roundIntroTitle" hidden>
       <div class="round-card">
         <h3 id="roundIntroTitle">How much can a hood hide?</h3>
-        <p>The driveway is full and the driver is on the phone. Set off a chain reaction to get one kid into view before the car pulls away.</p>
+        <p>The driveway is full and the driver is on the phone. Turn the kids to pass along a reaction. Get the kid marked Goal into view before the car pulls away.</p>
         <div class="row"><button id="startPuzzle" class="primary">Play puzzle</button><button id="startRound">Start packing</button><button id="startDemo">Watch auto-fill</button></div>
       </div>
     </section>
@@ -66,10 +72,10 @@
   </div>
   <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
   <div class="dock" id="puzzleControls" hidden>
-    <p id="puzzleGoal"></p>
     <div id="puzzleCast" class="puzzle-cast" role="group" aria-label="Turn a child"></div>
+    <p id="puzzleCharacter" hidden></p>
     <div class="row">
-      <button id="puzzleRun" class="primary">Run chain</button><button id="puzzleNext" class="primary" hidden>Next puzzle</button>
+      <button id="puzzleNext" class="primary" hidden>Next puzzle</button>
       <button id="puzzleRetry">Retry layout</button><button id="leavePuzzle">Packing game</button>
     </div>
     <p id="puzzleStatus" role="status"></p>
@@ -113,7 +119,7 @@
   </div>
   <details class="model-notes"><summary>Sources for this model</summary>
     <p id="specs"></p><p id="testResult"></p><p id="relatedStudy" hidden>IIHS reports 28% direct ground visibility in the forward 10 m semicircle for the 2023 Suburban. <a href="#evidence">See the comparison</a></p>
-    <p>Exterior dimensions follow model-year specifications. The bodywork, hood profile and eye position are reconstructions. The score counts children whose modeled bodies fit in the straight, hood-width wedge.</p>
+    <p id="modelDimensions">Exterior dimensions follow model-year specifications. The bodywork, hood profile and eye position are reconstructions. The score counts children whose modeled bodies fit in the straight, hood-width wedge.</p>
     <p>Child heights approximate the CDC median for each age. The 29 in cone results come from other test setups and may differ by year, trim and driver.</p>
     <div class="source-links"><a id="specSource">Vehicle specifications</a><a id="testSource">Cone test method</a><a id="testChart">Cone measurements</a><a href="https://www.cdc.gov/Growthcharts/Percentile_Data_Files.htm">CDC stature data</a></div>
   </details>
