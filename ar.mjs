@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {makeNeighborhood} from './neighborhood.mjs';
+import {makeNeighborhood,road} from './neighborhood.mjs';
 import {traceSilhouette} from './silhouette.mjs';
 
 import {vehicles,testSource,testChart} from './vehicles.mjs';
@@ -1165,7 +1165,7 @@ function showQueue() {
   if(tally)return;
   if(queue.length===shownQueue.length&&queue.every((child,index)=>child===shownQueue[index]))return;
   const line=$('queue'),old=new Map([...line.children].map(card=>[card,card.getBoundingClientRect().left]));
-  const cards=queue.map((child,index)=>{
+  const cards=queue.map(child=>{
     if(queueCards.has(child))return queueCards.get(child);
     const item=document.createElement('li');
     const order=document.createElement('span');
@@ -1198,15 +1198,15 @@ function showQueue() {
     card.getAnimations?.().forEach(animation=>animation.cancel());
   });
   line.replaceChildren(...cards);
-  // Reuse each child's card, so second and third visibly slide one slot
-  // toward Next. New cards come in from the anonymous stack on the right.
+  // The stack belongs to the third slot. Its top card slides away while the
+  // newly revealed card advances from one layer back.
   if(!reducedMotion.matches&&cards.some(card=>old.has(card)))for(const card of cards){
-    const previous=old.get(card),box=card.getBoundingClientRect();
-    const offset=previous===undefined?box.width*.38:previous-box.left;
+    const previous=old.get(card);
+    const offset=previous===undefined?5:previous-card.getBoundingClientRect().left;
     if(Math.abs(offset)<1)continue;
     card.animate?.([
-      {transform:`translateX(${offset}px)`,opacity:previous===undefined?.45:1},
-      {transform:'translateX(0)',opacity:1}
+      {transform:`translateX(${offset}px)`},
+      {transform:'translateX(0)'}
     ],{duration:255,easing:'cubic-bezier(.22,.73,.26,1)'});
   }
   shownQueue=queue.slice();
@@ -1582,7 +1582,6 @@ let moveCheck=null;
 let nextCheck=null;
 let demoFramed=false;
 let ending=null;
-let noMoves=false;
 let usedAuto=false;
 let roundRecord='';
 let estimate=null;
@@ -1602,7 +1601,6 @@ function startAuto() {
   usedAuto=true;
   roundRecord='';
   estimate=null;
-  noMoves=false;
   groupFocus=null;setView();
   suggestedTarget=null;
   auto={time:0,search:null,lastPiece:null};
@@ -1789,7 +1787,6 @@ function resetGame(repeat=false) {
   moveCheck=null;
   nextCheck=null;
   driver=false;
-  noMoves=false;
   usedAuto=false;
   roundRecord='';
   estimate=null;
@@ -1849,13 +1846,13 @@ function refreshRoundPanel(){
   if(reviewVisible){
     const count=parked.length-visiblePlaced.length;
     $('roundReviewTitle').textContent=visiblePlaced.length?'The driver spotted a kid.':hiddenKidsTitle(count);
-    $('roundOutcome').textContent=visiblePlaced.length?'The meeting can wait.':count
-      ?'Congratulations. The driver was spared the inconvenience of seeing '+(count===1?'one child.':count+' children.')
+    $('roundOutcome').textContent=visiblePlaced.length?'The driver stopped before pulling away.':count
+      ?'From the driver’s seat, the driveway looked empty.'
       :'There was nowhere for the next child to hide.';
     $('roundTotal').textContent=$('tally').textContent;
   }
 }
-function hiddenKidsTitle(count){return 'You hid '+count+(count===1?' kid!':' kids!');}
+function hiddenKidsTitle(count){return count+(count===1?' kid':' kids')+' out of sight.';}
 function advance() {
   suggestedTarget=null;
   groupCache.clear();
@@ -2185,7 +2182,6 @@ function finish(exhausted=false) {
   if((!parked.length && !exhausted) || tally) return;
   tally=true;
   nextCheck=null;
-  noMoves=exhausted;
   suggestedTarget=null;
   groupFocus=null;demoFramed=true;setView();
   const count=hiddenKids().length;
@@ -2296,6 +2292,51 @@ function setObstacles(){
 const inflatables=new T.Group();
 const vinylMaterials=new WeakMap();
 root.add(inflatables);
+const departureMarks=new T.Group();
+neighborhood.add(departureMarks);
+const tyreMarkMaterial=new T.MeshBasicMaterial({color:0x212629,vertexColors:true,
+  transparent:true,opacity:.85,depthWrite:false,side:T.DoubleSide});
+
+// Sample the rear tyres along the route and reveal their tracks as the car
+// moves. Clip each strip to the exposed asphalt between the sidewalks.
+function makeTyreMarks(route){
+  const wheels=coachwork.userData.wheels.filter(wheel=>!wheel.front);
+  const step=.035,positions=[],colors=[],counts=[0];
+  const left=road.x-road.length/2,right=road.x+road.length/2;
+  function tread(car,wheel){
+    const {x,z}=wheel.steering.position;
+    const cos=Math.cos(car.yaw),sin=Math.sin(car.yaw);
+    return [-.25,0,.25].map(offset=>{
+      const side=x+wheel.radius*offset;
+      return {x:car.x+side*cos+z*sin,z:car.z-side*sin+z*cos,alpha:offset===0?car.skid:0};
+    });
+  }
+  let previous=route.at(0);
+  for(let i=1;i<=Math.ceil(route.completeAt/step);i++){
+    const next=route.at(i*step);
+    if(previous.skid||next.skid)for(const wheel of wheels){
+      const from=tread(previous,wheel),to=tread(next,wheel);
+      for(let side=0;side<2;side++){
+        const corners=[from[side],to[side],to[side+1],from[side+1]];
+        if(corners.every(p=>p.z<=road.nearEdge)||corners.every(p=>p.z>=road.farEdge))continue;
+        for(const corner of [0,1,2,0,2,3]){
+          const {x,z,alpha}=corners[corner];
+          positions.push(T.MathUtils.clamp(x,left,right),road.y+.002,
+            T.MathUtils.clamp(z,road.nearEdge,road.farEdge));
+          colors.push(1,1,1,alpha);
+        }
+      }
+    }
+    counts.push(positions.length/3);
+    previous=next;
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,4));
+  geometry.setDrawRange(0,0);
+  departureMarks.add(new T.Mesh(geometry,tyreMarkMaterial));
+  return {geometry,step,counts};
+}
 
 function endingCaption(title,line,impact=false) {
   $('endingCaption').hidden=false;
@@ -2314,6 +2355,7 @@ function clearEnding(){
   if(!ending)return;
   for(const {piece} of ending.paths)piece.group.visible=true;
   inflatables.clear();
+  clear(departureMarks);
   for(const vehicle of [model,driverAvatar]){
     vehicle.position.set(0,0,0);
     vehicle.rotation.y=0;
@@ -2339,18 +2381,17 @@ function startEnding(){
     piece,contact:piece.z+piece.envelopes[piece.turn].near
   }));
   const lastContact=Math.max(0,...paths.map(path=>path.contact));
-  const turnAt=Math.max(4.85,lastContact+.39);
-  const route=createDeparture({approach:turnAt,wheelbase:inch(profile.wheelbase),
-    rearAxle:inch(profile.frontAxle+profile.wheelbase)});
-  ending={paths,turnAt,route,x:0,z:0,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
+  const route=createDeparture({approach:Math.max(4.85,lastContact+.39),wheelbase:inch(profile.wheelbase),
+    rearAxle:inch(profile.frontAxle+profile.wheelbase),laneZ:(road.z+road.farEdge)/2});
+  const marks=paths.length?makeTyreMarks(route):null;
+  ending={paths,route,marks,x:0,z:0,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
   driver=false;
   driverLookYaw=driverLookPitch=0;
   setView();
   refresh();
   const hidden=hiddenKids().length;
-  if(noMoves&&paths.length)endingCaption('Drive away while you still can',
-    'Stop! The next child might be visible. The driver has places to be.');
-  else endingCaption(hiddenKidsTitle(hidden),'Time to see what the driver does.');
+  endingCaption(hiddenKidsTitle(hidden),hidden?'From the driveway, they’re right there. Now look over the hood.':
+    'See what the driver can spot over the hood.');
 }
 // Exchange the cast for vinyl doubles, preserving each outfit and pose. Only
 // the doubles get the rubbery impact animation, which leaves the ground clean.
@@ -2398,6 +2439,7 @@ function moveLooseProps(car,t,still){
   const sin=Math.sin(car.yaw),cos=Math.cos(car.yaw),bodyWidth=inch(profile.width)*.5;
   for(const obstacle of ending.loose){
     const object=obstacle.group,air=obstacle.inflatable;
+    const impactGain=air?1.3:1;
     const ext=obstacle.bounds[0];
     if(!obstacle.kick){
       const dx=obstacle.x-car.x,dz=obstacle.z-car.z;
@@ -2409,15 +2451,17 @@ function moveLooseProps(car,t,still){
       const variation=.5+.5*Math.sin(obstacle.x*8.7+obstacle.z*3.3);
       const slide=air?3.65+variation*2.1:ext.h>.31?1.68:Math.max(1.6,3.0-ext.w-ext.d);
       const forward=air?1.05+variation*1.7:.78;
-      obstacle.kick={t,vx:cos*sign*slide+sin*forward,vz:-sin*sign*slide+cos*forward,sign,variation};
+      obstacle.kick={t,vx:(cos*sign*slide+sin*forward)*impactGain,
+        vz:(-sin*sign*slide+cos*forward)*impactGain,sign,variation};
       placementEffects.impact(obstacle.kind,air);
     }
     const {t:start,vx,vz,sign,variation}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
     const drag=1-Math.exp(-age*(air?1.68:1.75)),ball=obstacle.kind==='ball';
-    const bounce=still?0:Math.abs(Math.sin(age*(air?5.8:10.6)))*Math.exp(-age*(air?1.84:3.8))*(air?.97+variation*.56:.26);
-    object.rotation.y=obstacle.turn*Math.PI/2+sign*drag*(air?2.4+variation*2.6:1.72);
-    object.rotation.x=drag*(ball?6.3:air?2.2+variation*3.0:.43);
-    object.rotation.z=sign*drag*(ball?3.9:air?4.4+variation*3.5:1.43);
+    const bounce=still?0:Math.abs(Math.sin(age*(air?5.8:10.6)))*Math.exp(-age*(air?1.58:3.8))*
+      (air?.97+variation*.56:.26)*impactGain;
+    object.rotation.y=obstacle.turn*Math.PI/2+sign*drag*(air?2.4+variation*2.6:1.72)*impactGain;
+    object.rotation.x=drag*(ball?6.3:air?2.2+variation*3.0:.43)*impactGain;
+    object.rotation.z=sign*drag*(ball?3.9:air?4.4+variation*3.5:1.43)*impactGain;
     const rise=(Math.abs(Math.sin(object.rotation.z))*Math.min(Math.max(ext.w,ext.h),.50)+
       Math.abs(Math.sin(object.rotation.x))*Math.min(ext.d,.45))*(ball?0:.70);
     object.position.set(obstacle.x+vx*drag,bounce+rise,obstacle.z+vz*drag);
@@ -2481,8 +2525,10 @@ function tickEnding(time){
   }
   for(const wheel of coachwork.userData.wheels){
     wheel.steering.rotation.y=wheel.front?car.steer:0;
-    wheel.roll.rotation.x=car.distance/wheel.radius;
+    wheel.roll.rotation.x=(car.distance+(wheel.front?0:car.wheelspin))/wheel.radius;
   }
+  const {geometry,step,counts}=ending.marks;
+  geometry.setDrawRange(0,counts[Math.min(counts.length-1,Math.floor(t/step))]);
   if(ending.phase==='launch')setView();
   for(let next=ending.lastPhysics+.08;next<t;next+=.08){
     moveLooseProps(ending.route.at(next),next,ending.reduced);
@@ -2495,7 +2541,7 @@ function tickEnding(time){
     ending.settledAt=time;
     const count=ending.paths.length;
     endingCaption(hiddenKidsTitle(count),
-      '“Great. Now I’m going to be another twenty minutes late.”',true);
+      '“They came out of nowhere.”',true);
     refresh();
     board.visible=false;
   }
@@ -2541,8 +2587,8 @@ function setView() {
       Math.sin(pitch),Math.cos(driverLookYaw)*Math.cos(pitch))));
   } else if(ending?.phase==='drive'||(ending?.phase==='result'&&ending.paths.length)){
     const aspect=Math.max(1,.89/camera.aspect);
-    camera.position.set(-7.5*aspect,4.36*aspect,ending.turnAt+6.4*aspect);
-    camera.lookAt(2.95,.30,ending.turnAt*.74);
+    camera.position.set(-6.6*aspect,5.2*aspect,road.farEdge+3*aspect);
+    camera.lookAt(4.6,.35,road.z-.9);
   } else if(groupFocus){
     const {x,y,z,distance}=groupFocus;
     const d=distance*Math.max(1,.8/camera.aspect)*viewZoom;

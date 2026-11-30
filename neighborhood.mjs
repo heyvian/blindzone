@@ -1,5 +1,11 @@
 import * as T from 'three';
 
+const nearSidewalk=3.46,farSidewalk=11.55,sidewalkWidth=1.24;
+export const road={
+  x:20,z:7.36,length:190,width:7.25,y:-.020,
+  nearEdge:nearSidewalk+sidewalkWidth/2,farEdge:farSidewalk-sidewalkWidth/2
+};
+
 // This fictional Calgary-area suburb puts everyday places to play right next
 // to a large garage and driveway. Coordinate the house fronts and road with the
 // ending route, and keep the pavement flat beneath the measured wedge.
@@ -102,9 +108,9 @@ export function makeNeighborhood() {
   }
 
   paving(0x849d67,18,0,200,126,-.032);
-  paving(0x676e72,20,7.36,190,7.25,-.020);
-  paving(0xbfc1b8,20,3.46,190,1.24,-.016);
-  paving(0xbfc1b8,20,11.55,190,1.24,-.016);
+  paving(0x676e72,road.x,road.z,road.length,road.width,road.y);
+  paving(0xbfc1b8,road.x,nearSidewalk,road.length,sidewalkWidth,-.016);
+  paving(0xbfc1b8,road.x,farSidewalk,road.length,sidewalkWidth,-.016);
   paving(0xb2b4aa,0,-3.06,5.03,13.72,-.014);
   // Driveway and sidewalk stay below the flat placement plane.
   for(const z of [-8.32,-6.02,-3.72,-1.42,.88,3.14]) {
