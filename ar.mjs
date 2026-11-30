@@ -14,7 +14,7 @@ import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {floorGrip,heldGrip,playStep,reachBudget,twoHands} from './play-choreography.mjs';
 import {makeDepartureProps,makeStreetProps} from './street-props.mjs';
 import {createDeparture} from './departure.mjs';
-import {directions,directionAt,puzzles,phoneCall,reactionFailure,reactionProps,reactionReach,traceReaction} from './visibility-puzzle.mjs';
+import {directions,directionAt,distanceBetween,nearbyTargets,puzzles,phoneCall,reactionFailure,reactionProps,reactionSuccess,traceReaction} from './visibility-puzzle.mjs';
 import {createChainVisuals,beanstalkHeight} from './chain-visuals.mjs';
 import {createPuzzleActivity} from './puzzle-activity.mjs';
 import {createPuzzleFullscreen} from './puzzle-fullscreen.mjs';
@@ -1118,7 +1118,8 @@ function makeKid(piece,expression='neutral') {
     if(piece.bucket)group.userData.foam=addBucket(rig,piece);
     else {
       const {prop,held}=piece.activity;
-      const color=shirts[(piece.shirt+2)%shirts.length].color.getHex();
+      const lightToys={beachball:0xffd14d,foam:0xb4a7dc,squeak:0x8ac8bc};
+      const color=lightToys[piece.puzzleOutput]??shirts[(piece.shirt+2)%shirts.length].color.getHex();
       const item=makeProp(prop==='chalk'?'chalk-stick':prop,color,piece.propScale);
       item.userData.channel='toy';
       if(held){
@@ -1602,9 +1603,11 @@ let roundRecord='';
 let estimate=null;
 let puzzle=null;
 let packingPreset;
-let suburbanIntroduced=false,explorerUnlocked=false,bossUnlocked=false;
+const puzzleProgressKey='blind-zone-campaign';
+let unlockedPuzzle=0;
+try{unlockedPuzzle=Math.max(0,puzzles.findIndex(level=>level.vehicle===localStorage.getItem(puzzleProgressKey)));}catch{}
 const puzzleAim=new T.Mesh(new T.RingGeometry(.83,1,48).rotateX(-Math.PI/2),
-  new T.MeshBasicMaterial({color:0x98eaff,transparent:true,opacity:.83,depthWrite:false,side:T.DoubleSide}));
+  new T.MeshBasicMaterial({color:0xffc565,transparent:true,opacity:.83,depthWrite:false,side:T.DoubleSide}));
 const chainVisuals=createChainVisuals(root);
 const puzzleActivity=createPuzzleActivity();
 root.add(puzzleAim);
@@ -1649,8 +1652,8 @@ function puzzleFinishPose(piece,level,others){
   if(!puzzleFit(standing,piece,others,false)||fits(target,standing)||(rise&&!fits(piece,standing)))return null;
   return {standing,target,rise};
 }
-function makePuzzleLayout(level,index){
-  const rng=seededRandom(184+index*23);
+function makePuzzleLayout(level){
+  const rng=seededRandom(level.seed);
   const planned=[],solution=[];
   const activeToys=new Set(Object.values(reactionProps));
   function puzzlePerson(type,pose,kind,character){
@@ -1674,54 +1677,40 @@ function makePuzzleLayout(level,index){
     return identity;
   }
   const actors=[...level.actors,...(level.decoys??[])];
-  for(const {name,kind,type,x,z,turn,solved=turn,accepts,pose=3,character} of actors){
+  for(const {name,kind,type,x,z,turn,solved=turn,accepts,output,cue,response,pose=3,character} of actors){
     const identity=puzzlePerson(type,pose,kind,character);
     identity.nickname=name;
     const piece=child(identity,pose);
     const initial=flatTarget(x,z,turn),goal=flatTarget(x,z,solved);
     if(!puzzleFit(piece,initial,planned)||!puzzleFit(piece,goal,solution))return null;
-    planned.push({...placedChild(piece,initial),puzzleKind:kind,puzzleInput:accepts});
-    solution.push({...placedChild(piece,goal),puzzleKind:kind,puzzleInput:accepts});
+    const reaction={puzzleKind:kind,puzzleInput:accepts,puzzleOutput:output,puzzleCue:cue,puzzleResponse:response};
+    planned.push({...placedChild(piece,initial),...reaction});
+    solution.push({...placedChild(piece,goal),...reaction});
   }
-  const last=solution[level.actors.length-1];
-  const finish=puzzleFinishPose(last,level,solution.filter(actor=>actor!==last));
-  if(traceReaction(solution).outcome!=='stand'||!finish)return null;
+  const goalIndex=level.actors.length-1,last=solution[goalIndex];
+  const finish=puzzleFinishPose(planned[goalIndex],level,planned.filter((_,index)=>index!==goalIndex));
+  if(!finish||!puzzleFinishPose(last,level,solution.filter(actor=>actor!==last)))return null;
   const reserved=[...planned,...solution,placedChild(finish.standing,last)];
   if(finish.rise)reserved.push(placedChild(finish.standing,finish.target));
-  // Keep every turn in the paths the player can discover before filling gaps.
-  function reserveTurns(board,index,goal){
-    for(let attempt=0;board[index].turn!==goal;attempt++){
-      if(attempt===3)return false;
-      const actor=board[index];
-      const turn=[1,2,3].map(delta=>(actor.turn+delta)%4)
-        .find(dir=>puzzleFit(actor,flatTarget(actor.x,actor.z,dir),board));
-      if(turn===undefined)return false;
-      board[index]=placedChild(actor,flatTarget(actor.x,actor.z,turn));
-      reserved.push(board[index]);
-    }
-    return true;
-  }
-  const turning=planned.slice();
-  if(!solution.every((goal,i)=>reserveTurns(turning,i,goal.turn)))return null;
-  const detours=[];
-  function takesDetour(board,from,to){
-    const {steps,outcome}=traceReaction(board);
-    return outcome!=='stand'&&steps.some((step,i)=>step.from===from&&step.to===to&&steps[i+1]?.from===to);
-  }
+  const route=planned.map((actor,index)=>({...actor,aimedAt:index<goalIndex?index+1:undefined}));
+  if(traceReaction(route).outcome!=='stand')return null;
+  const links=level.actors.slice(0,-1).map((_,from)=>[from,from+1]);
   for(const detour of level.detours??[]){
-    const from=solution.findIndex(actor=>actor.nickname===detour.from);
-    const to=solution.findIndex(actor=>actor.nickname===detour.to);
-    const board=solution.slice();
-    if(from<0||to<0||!reserveTurns(board,from,detour.turn)||!takesDetour(board,from,to))return null;
-    detours.push({board,from,to});
+    const from=planned.findIndex(actor=>actor.nickname===detour.from),to=planned.findIndex(actor=>actor.nickname===detour.to);
+    if(from<0||to<0)return null;
+    const branch=route.slice();
+    branch[from]={...route[from],aimedAt:to};
+    if(traceReaction(branch).next!==to)return null;
+    links.push([from,to]);
   }
+  // Keep the solution and bonus links available while packing the crowd.
+  const connected=board=>links.every(([from,to])=>nearbyTargets(board,from,from-1).includes(to));
+  if(!connected(planned))return null;
   function reserveBystander(piece,target){
     if(!puzzleFit(piece,target,reserved))return null;
     const extra={...placedChild(piece,target),puzzleKind:'play'};
-    if(traceReaction([...solution,extra]).outcome!=='stand')return null;
-    if(detours.some(({board,from,to})=>!takesDetour([...board,extra],from,to)))return null;
-    planned.push(extra);solution.push(extra);reserved.push(extra);
-    for(const {board} of detours)board.push(extra);
+    if(!connected([...planned,extra]))return null;
+    planned.push(extra);reserved.push(extra);
     return extra;
   }
   // Give the recurring characters a place before filling gaps with extras.
@@ -1777,7 +1766,7 @@ function startPuzzle(index){
   gameAudio.stopPhone();
   gameAudio.setUrgency(0);
   clearPuzzleReaction();
-  puzzleYard.reset({compact:index<2});
+  puzzleYard.reset({compact:index<4});
   if(puzzle)puzzleActivity.clear();
   const level=puzzles[index];
   const previousTrail=puzzle?.index===index?puzzle.trail:[];
@@ -1788,7 +1777,7 @@ function startPuzzle(index){
   roundStarted=false;
   $('difficulty').value='medium';
   choose(level.vehicle);
-  const layout=makePuzzleLayout(level,index);
+  const layout=makePuzzleLayout(level);
   if(!layout){
     leavePuzzle();
     say('This puzzle layout is unavailable.');
@@ -1796,22 +1785,22 @@ function startPuzzle(index){
   }
   clear(streetProps);obstacles=[];
   parked=layout.map(spec=>drawKid(spec,spec));
-  const showPatience=index===0||(index===2&&!suburbanIntroduced);
-  if(index===2)suburbanIntroduced=true;
   const boardEnd=Math.max(...parked.map(piece=>piece.z+piece.envelopes[piece.turn].far));
   const boardHeight=Math.max(...parked.map(piece=>piece.height))+.12;
   const vehicleBounds=new T.Box3().setFromObject(coachwork,true);
-  if(index!==3)vehicleBounds.min.z=Math.max(vehicleBounds.min.z,driverHead.position.z-.55);
+  if(index!==puzzles.length-1)vehicleBounds.min.z=Math.max(vehicleBounds.min.z,driverHead.position.z-.55);
   const startIndex=level.actors.findIndex(actor=>actor.kind==='water');
   const goalIndex=level.actors.findIndex(actor=>actor.kind==='stand');
   const finish=level.actors[goalIndex];
+  const goalPose=puzzleFinishPose(parked[goalIndex],level,parked.filter((_,i)=>i!==goalIndex));
+  const goalSpace=goalPose.pot?[]:[...solidParts(parked[goalIndex],goalPose.standing),...solidParts(goalPose.target,goalPose.standing)];
   puzzle={index,level,boardEnd,boardHeight,vehicleBounds,startIndex,goalIndex,selected:startIndex,moved:false,
-    phase:'intro',deadline:null,
+    phase:'intro',deadline:null,goalSpace,
     call:phoneCall(),beat:-1,trail:previousTrail,active:new Set(),discovered:new Set(),nearby:[],marks:[],
     toyCount:level.actors.length+(level.decoys?.length??0)-1};
   $('puzzleAimMarks').replaceChildren();
   setPuzzleControls(true);
-  $('puzzlePatience').hidden=!showPatience;
+  $('puzzlePatience').hidden=index>=2;
   $('patience').value=1;
   $('puzzleLevel').value=index;
   $('puzzleCall').open=false;
@@ -1851,8 +1840,8 @@ function leavePuzzle(){
 }
 function updatePuzzleEndpointPins(){
   const overlay=$('puzzleEndpoints');
-  const teaching=puzzle?.index===0&&puzzle.selected===puzzle.startIndex;
-  overlay.hidden=puzzle?.phase!=='setup'||puzzle.winAt!=null||(puzzle.moved&&!teaching)||driver||mode!=='3d';
+  const opening=puzzle?.phase==='intro'||puzzle?.phase==='setup'&&puzzle.winAt==null&&(!puzzle.moved||puzzle.index===0);
+  overlay.hidden=!opening||driver||mode!=='3d';
   if(overlay.hidden)return;
   const {clientWidth:width,clientHeight:height}=screen;
   const pin=$('puzzleGoalPin'),point=puzzleHead(parked[puzzle.goalIndex]).project(camera);
@@ -1902,9 +1891,7 @@ function setPuzzleDriverLine(line){
   $('puzzleDriverSpeech').textContent=quote;
 }
 function nextPuzzleLevel(){
-  if(puzzle.phase==='seen'&&puzzle.index<3)return puzzle.index===2?3:2;
-  if(puzzle.phase==='left'&&puzzle.index===2)return 1;
-  return null;
+  return puzzle.phase==='seen'&&puzzle.index+1<puzzles.length?puzzle.index+1:null;
 }
 function advancePuzzle(){
   const next=nextPuzzleLevel();
@@ -1913,14 +1900,14 @@ function advancePuzzle(){
 function showPuzzleReview(){
   const won=puzzle.phase==='seen';
   const name=parked[puzzle.goalIndex].nickname;
-  $('puzzleReviewTitle').textContent=won?(puzzle.index===3?'Final boss cleared':'Level complete'):'The driver left';
+  $('puzzleReviewTitle').textContent=won?(puzzle.index===puzzles.length-1?'Final boss cleared':'Level complete'):'The driver left';
   $('puzzleReviewDescription').textContent=won?`${name} got the driver’s attention.`:
     `${name} was still out of view when the driver pulled away.`;
   const count=puzzle.discovered.size;
   $('puzzleReviewYard').textContent=(won&&count===puzzle.toyCount?'★ Yard full · ':'')+`Yard toys ${count}/${puzzle.toyCount}`;
   const next=nextPuzzleLevel(),nextButton=$('puzzleReviewNext'),retry=$('puzzleReviewRetry');
   nextButton.hidden=next===null;
-  if(next!==null)nextButton.textContent=won?'Next level · '+puzzles[next].name.split(' · ')[1]:'Try the Explorer';
+  if(next!==null)nextButton.textContent='Next level · '+puzzles[next].name.split(' · ')[1];
   const advance=won&&next!==null;
   nextButton.classList.toggle('primary',advance);
   retry.classList.toggle('primary',!advance);
@@ -1944,17 +1931,10 @@ function showPuzzleCharacter(piece,line){
 function turnToward(piece,target){
   return (Math.atan2(target.x-piece.x,target.z-piece.z)/(Math.PI/2)+4)%4;
 }
-function aimDistance(source,target){
-  return Math.hypot(target.x-source.x,target.z-source.z);
-}
-function canAimAt(source,target){
-  return target!==source&&aimDistance(source,target)<reactionReach(source.puzzleKind);
-}
 function updatePuzzleTargets(piece){
   if(puzzle.targetSource===piece)return;
-  puzzle.nearby=parked.map((child,index)=>({child,index}))
-    .filter(({child,index})=>index===puzzle.previous||canAimAt(piece,child))
-    .sort((a,b)=>aimDistance(piece,a.child)-aimDistance(piece,b.child)).map(({index})=>index);
+  puzzle.nearby=nearbyTargets(parked,puzzle.selected,puzzle.previous);
+  if(puzzle.previous!=null)puzzle.nearby.push(puzzle.previous);
   puzzle.targetSource=piece;
 }
 function puzzleHead(piece){
@@ -1992,15 +1972,10 @@ function updatePuzzleControls(){
   const intro=puzzle.phase==='intro';
   const editable=puzzle.phase==='setup'&&puzzle.winAt==null&&!driver;
   const revealing=puzzle.revealAt!=null;
-  if(puzzle.index===2){
-    if(puzzle.phase==='seen'||puzzle.phase==='left')explorerUnlocked=true;
-    if(puzzle.phase==='seen')bossUnlocked=true;
-  }
-  $('puzzleLevel').options[1].disabled=!explorerUnlocked;
-  $('puzzleLevel').options[3].disabled=!bossUnlocked;
+  for(const [index,option] of Array.from($('puzzleLevel').options).entries())option.disabled=index>unlockedPuzzle;
   const next=nextPuzzleLevel();
   $('puzzleNext').hidden=revealing||next===null;
-  if(next!==null)$('puzzleNext').textContent=['','Try the Explorer','Try the Suburban','Face the lifted Super Duty'][next];
+  if(next!==null)$('puzzleNext').textContent='Next level · '+puzzles[next].name.split(' · ')[1];
   $('driver').disabled=intro||puzzle.phase==='left'||revealing||puzzle.winAt!=null&&puzzle.phase==='setup';
   const result=$('puzzleResult');
   result.hidden=intro||puzzle.phase==='setup'||revealing;
@@ -2034,8 +2009,10 @@ function tapPuzzleChild(piece){
   const time=performance.now();
   if(!piece||!puzzleIsEditable(time))return;
   const index=parked.indexOf(piece);
-  if(index<0)return;
-  if(index!==puzzle.previous&&!canAimAt(parked[puzzle.selected],piece))return;
+  if(!puzzle.nearby.includes(index)){
+    if(index===puzzle.goalIndex)$('puzzleStatus').textContent=`${piece.nickname} ${piece.puzzleCue}`;
+    return;
+  }
   puzzle.keyFocus=undefined;
   if(index===puzzle.previous){
     delete piece.aimedAt;
@@ -2051,7 +2028,7 @@ function aimPuzzleChild(index,time){
   const turn=turnToward(piece,recipient),target=flatTarget(piece.x,piece.z,turn);
   // A kid with room to pivot turns their whole body. In a tight spot, the
   // reaction turns with their head and toy while their feet stay put.
-  if(puzzleFit(piece,target,parked)){
+  if(puzzleFit(piece,target,parked)&&!collides(solidParts(target,piece),puzzle.goalSpace)){
     Object.assign(piece,placedChild(piece,target));
     piece.group.rotation.y=piece.turn*Math.PI/2;
     puzzle.boardEnd=Math.max(puzzle.boardEnd,piece.z+pieceEnvelope(piece,piece.turn).far);
@@ -2086,10 +2063,11 @@ function beginPuzzlePreview({from,to,kind}){
     puzzle.movingToy=source.group.userData.motion.toy;
     if(puzzle.movingToy)puzzle.movingToy.visible=false;
   }
-  gameAudio.reaction(kind,puzzle.active.has(to)?1:.40);
+  const volume=puzzle.active.has(to)?1:.40;
+  gameAudio.reaction(source.puzzleOutput==='squeak'?'squeak':kind,source.puzzleOutput==='foam'?volume*.58:volume);
 }
 function recomputePuzzlePath(time,shot=false){
-  const plan=traceReaction(parked,{direct:true});
+  const plan=traceReaction(parked);
   const last=plan.steps.at(-1);
   const target=parked[last?.to];
   const reached=plan.outcome==='stand';
@@ -2100,7 +2078,7 @@ function recomputePuzzlePath(time,shot=false){
   puzzle.previous=path.at(-2);
   updatePuzzleTargets(parked[puzzle.selected]);
 
-  const active=new Set(plan.steps.length?path:[]);
+  const active=new Set(path);
   if(finish)active.add(last.to);
   const source=parked[last?.from];
   discoverPuzzleToys(active,source?.activity.prop);
@@ -2122,19 +2100,18 @@ function recomputePuzzlePath(time,shot=false){
   const current=parked[puzzle.selected];
   let status='';
   if(finish){
-    status=finish.pot?`${target.nickname}’s pot is sprouting something huge.`:
-      `${target.nickname} is about to ${finish.rise?'jump':'stand up'}.`;
+    status=reactionSuccess(target);
   }else if(reached){
     status=`${target.nickname} reacted. Try a turn that leaves room to get into view.`;
   }else if(plan.outcome==='ready'){
-    if(shot)status=`${current.nickname} caught the reaction. Keep it going.`;
-    else if(puzzle.index===0)status=`Splash ${parked[puzzle.goalIndex].nickname} to get them into view.`;
+    const goal=parked[puzzle.goalIndex];
+    status=shot||path.length>1?reactionSuccess(current):`${goal.nickname} ${goal.puzzleCue}`;
   }else if(plan.outcome==='loop'){
     status=`The reaction circled back to ${target.nickname}. Try another target.`;
   }else if(plan.outcome==='mismatch'){
     status=reactionFailure(source,target);
   }else if(target){
-    status=puzzle.index===0?`${target.nickname} got splashed. Try Remy.`:
+    status=puzzle.index===0?`${target.nickname} got splashed. Try ${parked[puzzle.goalIndex].nickname}.`:
       `${target.nickname} barely reacts. Try another target for ${current.nickname}.`;
   }
   $('puzzleStatus').textContent=status;
@@ -2152,7 +2129,7 @@ function tickPuzzlePreview(time){
   if(!preview.shown){preview.shown=true;beginPuzzlePreview(preview.step);}
   const {from,to,kind}=preview.step;
   const source=parked[from],target=parked[to];
-  const reach=target?aimDistance(source,target):reactionReach(kind);
+  const reach=distanceBetween(source,target);
   if(driver)chainVisuals.clear();
   else chainVisuals.play({kind,source,target,reach,progress,moving:!reducedMotion.matches,quiet:!puzzle.active.has(to)});
 }
@@ -2187,12 +2164,17 @@ function finishPuzzle(time){
   const payoff={
     beanstalk:['Is that a tree? How long was I on the phone?',' grew a beanstalk. The driver saw it over the hood and stopped.','beanstalk'],
     water:['There’s a fish in that bucket. Is it making eye contact?',' stood up in a bucket helmet. A huge fish came along for the ride.','bucket'],
+    ball:['Where did that catch come from? Is there a game on?',' caught the runaway ball above the hood.','ballCatch'],
     blocks:['Is that a tiny building? Oh.',' stood up with a block tower on their head.','blockCatch'],
     ears:['Is that a balloon? Oh.',' stood up to catch the runaway balloon.','balloonCatch'],
     plane:['Is that a plane? Oh.',' stood up to catch the paper plane.','planeCatch'],
     dino:['Is that a dinosaur? Oh.',' stood up to see what was making that roar.','dinoCatch']
   }[prize.kind];
   puzzle.phase='seen';
+  if(puzzle.index===unlockedPuzzle&&puzzle.index+1<puzzles.length){
+    unlockedPuzzle++;
+    try{localStorage.setItem(puzzleProgressKey,puzzles[unlockedPuzzle].vehicle);}catch{}
+  }
   discoverPuzzleToys([step.to],source.activity.prop);
   puzzle.preview=null;
   gameAudio.setScene('quiet');
@@ -3958,6 +3940,11 @@ renderer.setAnimationLoop((time,frame) => {
   tickNextCheck();
   tickPuzzle(time);
   tickEnding(time);
+  if(puzzleAim.visible){
+    const pulse=reducedMotion.matches?0:Math.sin(time*.004);
+    puzzleAim.scale.setScalar(T.MathUtils.clamp(parked[puzzle.selected].radius+.15,.25,.38)*(1+.035*pulse));
+    puzzleAim.material.opacity=.83+.065*pulse;
+  }
   if(puzzle?.follow?.from&&!driver)setView();
   tickEstimate();
   updateGesture(time);

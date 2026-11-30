@@ -5,7 +5,7 @@ const toys={
   water:['blaster',2.15],ball:['ball',2.15],blocks:['blocks',2.3],ears:['balloon',2.65],
   pinwheel:['pinwheel',3.05],lecture:['book',2.75],plane:['plane',2.8],dino:['dinosaur',2.35],stand:['wagon',1.04]
 };
-const prizes={water:['bucket',2.4],blocks:['blocks',2.45],ears:['balloon',2.8],
+const prizes={water:['bucket',2.4],ball:['ball',2.2],blocks:['blocks',2.45],ears:['balloon',2.8],
   plane:['plane',3.05],dino:['dinosaur',2.5]};
 const colors=[0xe87686,0xf0bf51,0x5abccc,0xad8bd9,0xe69162];
 

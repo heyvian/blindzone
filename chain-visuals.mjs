@@ -138,9 +138,10 @@ export function createChainVisuals(root){
   const houseCrown=makeProp('house-blocks',0xe48760,1.24);
   blockCatch.add(blockCrown,houseCrown);
   const balloonCatch=makeProp('balloon',0xf35882,1.55);
+  const ballCatch=makeProp('ball',0xf29146,1.78);
   const planeCatch=makeProp('plane',0xffdf88,1.66);
   const dinoCatch=makeProp('dinosaur',0x83bd55,1.76);
-  const visuals={water,ball,blocks,ears,pinwheel,lecture,plane,dino,bucket,beanstalk,blockCatch,balloonCatch,planeCatch,dinoCatch};
+  const visuals={water,ball,blocks,ears,pinwheel,lecture,plane,dino,bucket,beanstalk,blockCatch,balloonCatch,ballCatch,planeCatch,dinoCatch};
   for(const [kind,object] of Object.entries(visuals)){
     object.name='chain-'+kind;
     object.userData.effect=kind;
@@ -198,10 +199,12 @@ export function createChainVisuals(root){
         break;
       }
       case 'ball': {
+        const light=source.puzzleOutput==='beachball';
         const roll=moving?smoothstep(progress,.12,1):travel;
         const drop=(1-smoothstep(travel,0,.28))*Math.max(.08,height*.36);
-        const bounce=moving?Math.abs(Math.sin(roll*Math.PI*4))*.34*(1-roll):0;
+        const bounce=moving?Math.abs(Math.sin(roll*Math.PI*4))*(light?.53:.34)*(1-roll):0;
         position(ball,reach*roll,.152+drop+bounce);
+        ball.scale.setScalar(light?1.82:1.43);
         ball.rotation.set(0,yaw,0);
         ball.rotateX(roll*reach/.152);
         break;
@@ -216,7 +219,7 @@ export function createChainVisuals(root){
         for(const [i,brick] of pieces.entries()){
           const [restX,restY]=isHouse?houseStack[i]:[(i-1.5)*.039,.054];
           const side=lerp(restX,(i-(pieces.length-1)/2)*.15,scatter);
-          const hop=moving?Math.sin(Math.PI*scatter)*(.13+i*.045):0;
+          const hop=moving?Math.sin(Math.PI*scatter)*(.13+i*.045)*(source.puzzleOutput==='foam'?.52:1):0;
           position(brick,shove+scatter*(.10+i*.082),lerp(restY,.042,scatter)+hop,side);
           brick.rotation.set(scatter*(1.2+i*.7),yaw+scatter*.44*i,scatter*(i-1.5)*1.3);
         }
@@ -314,7 +317,7 @@ export function createChainVisuals(root){
           const beat=moving?smoothstep(progress,.16+i*.13,.72+i*.12):.36+i*.26;
           position(roar,reach*beat,.16+i*.025);
           roar.rotation.y=yaw;
-          roar.scale.setScalar(.62+beat*1.94);
+          roar.scale.setScalar((.62+beat*1.94)*(source.puzzleOutput==='squeak'?.38:1));
           roar.material.opacity=beat>0?(1-.72*beat)*energy:0;
         }
         break;
@@ -350,6 +353,10 @@ export function createChainVisuals(root){
       balloonCatch.position.x+=.11*Math.cos(yaw);
       balloonCatch.position.z-=.11*Math.sin(yaw);
       balloonCatch.rotation.set(0,yaw,-.37);
+    }else if(kind==='ball'){
+      show('ballCatch');
+      ballCatch.position.copy(head).add(new T.Vector3(.15,.035,-.04));
+      ballCatch.rotation.set(.08,yaw,.31);
     }else if(kind==='plane'){
       show('planeCatch');
       planeCatch.position.copy(head);
