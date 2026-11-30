@@ -46,10 +46,14 @@ export const namedCast={
   kelly:{name:'Kelly',type:1,prop:'clipboard',action:'Drawing a safety plan',
     lines:[
       'If the house catches fire, everybody meets by the tree. I drew arrows so even Dad knows.',
+      'I love goodnight kisses. I ask for one more and then I remember I have two cheeks.',
       'My sister’s the best. She lets me tell the whole story, even the parts about lunch.',
+      'I like blowing kisses to Grandma when we leave. I throw them really hard so they get all the way to her door.',
       'Do you want a hug, or do you want me to be mad with you? I know how to do both.',
       'I put ‘have a cry’ on my plan. I left the next box blank in case you need a while.',
+      'Cheek kisses are my favourite. My sister does the biggest MWAH. I’m practising.',
       'My sister can tell I’m sad before I even do the face.',
+      'I like giving my teddy kisses. His head’s all squished where I always kiss him.',
       'I have a fire plan and a plan for when somebody says ‘I’m fine’ in the weird voice.'
     ],
     look:{skinColor:0xeab796,hairStyle:5,hairColor:1,features:0,shirt:3,heightScale:1.075,glasses:true,longSleeves:true}},
