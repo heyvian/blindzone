@@ -115,7 +115,7 @@ function batchOpaque(group) {
   group.updateMatrixWorld(true);
   const bins=new Map();
   for(const mesh of [...group.children]) {
-    if(mesh.material.transparent)continue;
+    if(!mesh.isMesh||mesh.material.transparent)continue;
     const geom=mesh.geometry.index?mesh.geometry.toNonIndexed():mesh.geometry.clone();
     geom.applyMatrix4(mesh.matrix);
     if(!bins.has(mesh.material))bins.set(mesh.material,[]);
@@ -129,6 +129,7 @@ function batchOpaque(group) {
 
 export function buildCoachwork(p,sizes,style,paint,hoodFaces) {
   const g=new T.Group(),k=profiles[p.name],inch=.0254;
+  g.userData.wheels=[];
   const W=p.width*inch/2,L=Math.max(p.length*inch,sizes.length+.85);
   const H=Math.max(p.height*inch,sizes.hoodRear+.24),R=p.tireDiameter*inch/2;
   // Keep the roof and glass constructible even with very long custom hoods.
@@ -186,7 +187,12 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces) {
         const angle=Math.PI*u,r=fender*v,p=lip(u,0);
         return vec(p.x-s*.215,R+r*Math.sin(angle),-a-r*Math.cos(angle));
       });
-      wheel(g,s,s*(W-R*.34-.018),R,-a,R,k);
+      const steering=new T.Group(),roll=new T.Group();
+      steering.position.set(s*(W-R*.34-.018),R,-a);
+      steering.add(roll);g.add(steering);
+      wheel(roll,s,0,0,0,R,k);
+      batchOpaque(roll);
+      g.userData.wheels.push({steering,roll,radius:R,front:a===axles[0]});
     }
     const lo=axles[0]+fender,hi=axles[1]-fender;
     if(hi>lo)grid(g,k.arch>.03||pickup?plastic:paint,18,2,(u,v)=>sideAt(mix(lo,hi,u),v*.13,s,.009));

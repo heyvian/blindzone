@@ -7,10 +7,11 @@ import {traceSilhouette} from './silhouette.mjs';
 import {vehicles,testSource,testChart} from './vehicles.mjs';
 import {exterior} from './exterior.mjs';
 import {buildCoachwork,outdoorReflections} from './coachwork.mjs';
-import {bodyPart,faceFeatures,support as shapeSupport,contours as bodyContours} from './people.mjs';
+import {bodyPart,faceFeatures,hairLocks,support as shapeSupport,contours as bodyContours} from './people.mjs';
 import {makePlacementEffects,makeYardDressing} from './play-effects.mjs';
-import {makeProp,propSizes} from './play-props.mjs';
+import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {makeStreetProps} from './street-props.mjs';
+import {createDeparture} from './departure.mjs';
 
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
@@ -18,6 +19,7 @@ const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const presets = Object.fromEntries(vehicles.map(vehicle => [vehicle.name,vehicle]));
 const inch = value => value * .0254;
 let profile;
+let coachwork;
 let hoodFaces = [];
 const fields = [
   ['width','Hood width',2,9], ['hood','Front hood height',1,7], ['hoodRear','Rear hood height',1,7], ['length','Hood length',1,9],
@@ -31,9 +33,11 @@ const sizes = {};
 const eyeAdjustment={easy:-2.5,medium:0,hard:2.5};
 let baselineEye=0;
 let parked = [], nextPerson, queue = [], pose = 0, facing = 0, tally = false, driver = false;
-let crowdSeed=0, nextInCrowd;
+let crowdSeed=0, layoutSeed=0, nextInCrowd;
+let roundStarted=false, reviewVisible=false;
 let azimuth = .66, altitude = .42, mode = '3d', stream, marks = [], session, hitSource, hit;
 let viewZoom=1;
+let driverLookYaw=0,driverLookPitch=0;
 let groundY = 0, calibration = 0;
 let groupFocus=null;
 
@@ -146,19 +150,17 @@ function solidParts(target,piece) {
   const cos=[1,0,-1,0][turn],sin=[0,1,0,-1][turn];
   return piece.bounds.map(part=>({
     x:target.x+cos*part.x+sin*part.z,y:target.base+part.y,z:target.z-sin*part.x+cos*part.z,
-    w:turn%2?part.d:part.w,h:part.h,d:turn%2?part.w:part.d
+    w:turn%2?part.d:part.w,h:part.h,d:turn%2?part.w:part.d,index:part.index
   }));
 }
 function free(target,piece,ignore) {
-  const lower=new Set();
-  for(let support=target.support;support;support=support.support) lower.add(support);
   const [width,depth]=footprint(piece,target.turn);
   let parts;
   if(mode==='3d' && obstacles.some(({bounds})=>bounds.some(block=>
     Math.abs(target.x-block.x)<width+block.w && Math.abs(target.z-block.z)<depth+block.d &&
     collides(parts??=solidParts(target,piece),[block],.002))))return false;
   return parked.every(other=>{
-    if(other===ignore || lower.has(other) || target.base>=other.base+other.height-.001 ||
+    if(other===ignore || target.base>=other.base+other.height-.001 ||
       target.base+piece.height<=other.base+.001) return true;
     const [otherWidth,otherDepth]=footprint(other,other.turn);
     if(Math.abs(target.x-other.x)>=width+otherWidth+.016 || Math.abs(target.z-other.z)>=depth+otherDepth+.016) return true;
@@ -173,7 +175,7 @@ function candidate(target,piece,ignore) {
   return fits(target,piece) && free(target,piece,ignore);
 }
 function flatTarget(x,z,turn=0) {
-  return {x,z,turn,base:0,level:1,support:null};
+  return {x,z,turn,base:0};
 }
 function atJoint(actor,point){
   const {piece,target}=actor,turn=target.turn??0;
@@ -207,7 +209,7 @@ function allowed(actors){
   const prior=new Set(actors.map(a=>a.original));
   for(let i=0;i<actors.length;i++){
     const a=actors[i];
-    if(a.target.base<-.002 || !fits(a.target,a.piece))return false;
+    if(Math.abs(a.target.base)>.002 || !fits(a.target,a.piece))return false;
     if(mode==='3d' && obstacles.some(prop=>collides(a.parts,prop.bounds,.002)))return false;
     if(parked.some(o=>!prior.has(o)&&collides(a.parts,o.parts)))return false;
     if(actors.slice(0,i).some(b=>collides(a.parts,b.parts)))return false;
@@ -255,58 +257,11 @@ function retargetHands(actor,targets){
   updated.parts=solidParts(updated.target,updated.piece);
   return updated;
 }
-function buildPile(host,piece,prone,saddlePosition=.32){
-  const old=host.playgroup;
-  if(old && (old.kind!=='pile'||old.members.length!==2||old.members[1].pose!==3))return null;
-  const swap=!old && piece.cm>host.cm*1.23;
-  const carrier=swap?piece:host,passenger=swap?host:piece;
-  const base=old?old.members.map(p=>groupActor(p,p,p)):[
-    groupActor(child(carrier,3,{kind:'brace',shareToy:false}),flatTarget(host.x,host.z,host.turn),swap?null:host)
-  ];
-  const support=base.at(-1),p=support.piece;
-  // Keep the rider over the pelvis and shoulder blades, away from the head.
-  const saddleRaw=p.shoulder.clone().multiplyScalar(saddlePosition);
-  if(prone)saddleRaw.x=p.bodyWidth*(saddlePosition<0?-.25:.25);
-  const saddle=atJoint(support,saddleRaw);
-  const guest=child(passenger,prone?3:2,{kind:prone?'pancake':'ride',shareToy:true});
-  if(guest.cm>p.cm*1.35)return null;
-  const turn=(support.target.turn+(prone?(saddlePosition<0?3:1):0))%4;
-  const target={...flatTarget(saddle.x,saddle.z,turn),level:base.length+1,support:support.original};
-  let rider=groupActor(guest,target,swap?host:null);
-  const joint=atJoint(rider,prone?guest.shoulder.clone().multiplyScalar(.36):v());
-  target.x+=saddle.x-joint.x;target.z+=saddle.z-joint.z;
-  rider.parts=solidParts(target,guest);
-  // Lower the posed rider onto the first actual contact with the supporting
-  // body. Feet can straddle the torso without passing through a leg or a head.
-  let rise=0;
-  for(const a of rider.parts.slice(prone?0:1,2))for(const b of support.parts.slice(0,2)){
-    const contact=bodyContact(a,b);
-    if(contact>0)rise=Math.max(rise,b.y+contact-a.y);
-  }
-  target.base=rise-.002;
-  if(target.base<=.02)return null;
-  rider=groupActor(guest,target,swap?host:null);
-  if(!prone){
-    const hands=[-1,1].map(s=>atJoint(support,v(s*p.bodyWidth*.31,p.shoulder.y+p.bodyWidth*.17,p.shoulder.z*.93)));
-    rider=retargetHands(rider,hands);
-  }
-  let correction=0;
-  for(const a of rider.parts)for(const b of support.parts){
-    const contact=bodyContact(a,b);
-    if(contact>0 && Math.abs(a.y-b.y)+.010<contact)correction=Math.max(correction,b.y+contact-a.y-.004);
-  }
-  if(correction>.034)return null;
-  rider.target.base+=correction;rider.parts=solidParts(rider.target,rider.piece);
-  const name=passenger.nickname,baseName=p.nickname,triple=base.length===2;
-  return propose(swap?[rider,...base]:[...base,rider],'pile',triple?'Triple-decker':prone?'Pancake pile':'Backseat driver',
-    prone?name+' lies crosswise across '+baseName+'’s back and leaves a seat for one more.':
-      name+' straddles '+baseName+'’s back and reaches for their shoulders.',host);
-}
 function buildPlaygroup(host,piece){
   const old=host.playgroup;
   if(old && (old.kind!=='play'||old.members.length>=3))return null;
   const bases=old?old.members.map(p=>groupActor(p,p,p)):[
-    groupActor(child(host,host.pose||2,{kind:'host'}),flatTarget(host.x,host.z,host.turn),host)
+    groupActor(child(host,host.pose===4?2:host.pose||2,{kind:'host'}),flatTarget(host.x,host.z,host.turn),host)
   ];
   let lead=bases[0];
   const goal=toyPoint(lead),bucket=Boolean(lead.piece.bucket);
@@ -341,52 +296,12 @@ function buildPlaygroup(host,piece){
   }
   return null;
 }
-function joinLap(host,piece){
-  const group=host.playgroup;
-  if(group?.members.length!==2)return null;
-  const base=group.members.map(p=>groupActor(p,p,p));
-  for(const sitter of base){
-    const adult=sitter.piece;
-    if(adult.pose!==2 || piece.cm>adult.cm*1.08)continue;
-    const small=child(piece,2,{kind:'ride',shareToy:true});
-    const turn=sitter.target.turn;
-    for(const along of [.20,.25,.31])for(const side of [-1,1]){
-      const lap=atJoint(sitter,v(side*adult.bodyWidth*.16,0,adult.cm/100*along));
-      const t=flatTarget(lap.x,lap.z,turn);
-      let rider=groupActor(small,t);
-      const hip=atJoint(rider,v());
-      t.x+=lap.x-hip.x;t.z+=lap.z-hip.z;rider.parts=solidParts(t,small);
-      let rise=0;
-      for(const a of rider.parts)for(const b of sitter.parts){
-        const contact=bodyContact(a,b);if(contact>0)rise=Math.max(rise,b.y+contact-a.y);
-      }
-      if(rise<.03 || rise>sitter.target.base+adult.height*.73)continue;
-      t.base=rise-.002;rider=groupActor(small,t);
-      const hand=atJoint(sitter,adult.wrists[side<0?0:1]);
-      rider=retargetHands(rider,side<0?[hand,null]:[null,hand]);
-      const result=propose([...base,rider],'lap','Room for one more',
-        small.nickname+' perches on '+adult.nickname+'’s knees to watch the other two play.',host);
-      if(result)return result;
-    }
-  }
-  return null;
-}
 let groupCache=new Map();
 function groupFor(host,piece){
   if(!groupCache.has(host))groupCache.set(host,new Map());
   const results=groupCache.get(host);
   if(results.has(piece))return results.get(piece);
-  let plan=null;
-  if(host.pose===3 || host.playgroup?.kind==='pile'){
-    const prone=!host.playgroup && piece.pose!==2;
-    for(const seat of [.19,-.22,.38,-.43,.04,.58,-.60]){
-      plan=buildPile(host,piece,prone,seat);
-      if(plan)break;
-    }
-    if(!plan && prone)plan=buildPile(host,piece,false);
-  }
-  plan??=buildPlaygroup(host,piece);
-  plan??=joinLap(host,piece);
+  const plan=buildPlaygroup(host,piece);
   results.set(piece,plan);return plan;
 }
 function targetAt(x,z,piece,assist=true) {
@@ -469,7 +384,8 @@ $('difficulty').onchange=()=>{
 
 function buildVehicle() {
   hoodFaces=[];
-  model.add(buildCoachwork(profile,sizes,exterior[profile.name],paint,hoodFaces));
+  coachwork=buildCoachwork(profile,sizes,exterior[profile.name],paint,hoodFaces);
+  model.add(coachwork);
 }
 
 function blindDistance(height) {
@@ -596,7 +512,7 @@ function contours(groups) {
 function showVisibility(preview=null,canPlace=true,previewVisible=false) {
   const visible=visiblePlaced.length>0 || previewVisible;
   const signal=$('visibility');
-  const label=driver?'From the driver’s seat':visible?'Child crosses the sightline':!canPlace?'Space occupied':preview?'Fully inside the wedge':'Hood blind zone';
+  const label=driver?'Driver’s view · drag to look':visible?'Child crosses the sightline':!canPlace?'Space occupied':preview?'Fully inside the wedge':'Hood blind zone';
   if(signal.textContent!==label)signal.textContent=label;
   signal.dataset.state=visible||!canPlace?'outside':'inside';
   wedgeSurface.color.set(visible || !canPlace?pastelRed:pastelGreen);
@@ -617,13 +533,13 @@ function buildCabin() {
   const leather=profile.name.includes('Escalade')?tanSeat:clothSeat;
   const seatBase=Math.min(origin.y-.74,sizes.hoodRear-.11);
   const seatsZ=origin.z-.15;
-  const dashZ=Math.max(cowl-.23,origin.z+.30);
+  const dashZ=Math.max(cowl-.12,origin.z+.47);
   const upper=Number.isFinite(forwardSlope)?origin.y+forwardSlope*(dashZ-origin.z):origin.y-.22;
   const dashTop=Math.min(origin.y-.22,upper-.046);
   const dashWidth=width*.79;
   box(model,width*.85,.06,Math.max(1.60,dashZ-seatsZ+1.04),0,seatBase-.372,seatsZ-.28,dashMaterial);
-  box(model,dashWidth,.16,.26,0,dashTop-.082,dashZ,dashMaterial);
-  box(model,dashWidth*.96,.020,.05,0,dashTop-.09,dashZ-.132,brightTrim);
+  box(model,dashWidth,.16,.19,0,dashTop-.082,dashZ,dashMaterial);
+  box(model,dashWidth*.96,.020,.04,0,dashTop-.09,dashZ-.091,brightTrim);
   const consoleWidth=profile.body==='pickup'?.32:.22;
   box(model,consoleWidth,.17,Math.max(.42,dashZ-seatsZ),
     0,seatBase+.11,(seatsZ+dashZ)/2,dashMaterial);
@@ -655,9 +571,9 @@ function buildCabin() {
     box(model,.059,.037,.038,side*.053,seatBase+.201,seatsZ+.034,rubber);
   }
 
-  const wheelZ=origin.z+.272;
+  const wheelZ=Math.min(dashZ-.125,origin.z+.44);
   const rimRadius=.155;
-  const wheelY=Math.min(origin.y-.35,dashTop-.13);
+  const wheelY=Math.min(origin.y-.333,dashTop+.030);
   const wheel=new T.Mesh(new T.TorusGeometry(rimRadius,.018,10,46),rubber);
   wheel.position.set(origin.x,wheelY,wheelZ);
   wheel.rotation.x=-.18;
@@ -665,11 +581,11 @@ function buildCabin() {
   box(model,.124,.091,.058,origin.x,wheelY,wheelZ,dashMaterial);
   box(model,rimRadius*1.86,.027,.029,origin.x,wheelY-.009,wheelZ,dashMaterial);
   box(model,.027,.119,.031,origin.x,wheelY-.068,wheelZ+.013,dashMaterial).rotation.x=-.18;
-  const clusterY=Math.min(dashTop-.045,wheelY+.18);
-  box(model,.254,.090,.071,origin.x,clusterY,dashZ-.123,dashMaterial);
+  const clusterY=Math.min(dashTop+.019,wheelY+.163);
+  box(model,.254,.090,.071,origin.x,clusterY,dashZ-.028,dashMaterial);
   for(const sign of [-1,1]) {
     const gauge=new T.Mesh(new T.TorusGeometry(.031,.003,7,24),displayMaterial);
-    gauge.position.set(origin.x+sign*.064,clusterY,dashZ-.164);
+    gauge.position.set(origin.x+sign*.064,clusterY,dashZ-.068);
     model.add(gauge);
     box(model,.004,.029,.004,gauge.position.x,clusterY+.003,gauge.position.z-.004,tailLamp).rotation.z=sign*.63;
   }
@@ -731,12 +647,16 @@ function rebuild(reset, realign = true) {
   if (mode === 'xr' && session && reset && realign) restartAlignment();
 }
 
-const poses=['standing','picking up a bucket','sitting','lying on belly'];
+const poses=['standing','reaching down','sitting','lying on belly','lying on back'];
 const activities=[
-  [['pinwheel','holding a pinwheel'],['binoculars','looking through toy binoculars'],['bubbles','blowing bubbles'],['plane','aiming a paper plane']],
-  [['bucket','picking up a bucket'],['ball','scooping up a ball'],['truck','picking up a toy truck'],['pinecone','collecting a pinecone']],
-  [['chalk','drawing with chalk'],['blocks','stacking blocks'],['book','looking at a picture book'],['doll','playing with a doll'],['boat','playing with a toy boat']],
-  [['truck','rolling a toy truck'],['dinosaur','playing with a toy dinosaur'],['chalk','drawing with chalk'],['book','looking at a picture book'],['doll','playing with a doll']]
+  [['pinwheel','holding a pinwheel'],['binoculars','looking through toy binoculars'],['bubbles','blowing bubbles'],
+    ['plane','flying a paper plane'],['blaster','aiming a water blaster']],
+  [['bucket','splashing in a bucket'],['ball','scooping up a ball'],['truck','picking up a toy truck'],['pinecone','collecting a pinecone']],
+  [['chalk','drawing with chalk'],['blocks','stacking blocks'],['book','looking at a picture book'],
+    ['doll','rocking a doll'],['boat','floating a toy boat'],['plane','swooshing a plane'],['blaster','spraying water']],
+  [['truck','pushing a toy truck'],['dinosaur','walking a toy dinosaur'],['chalk','drawing with chalk'],
+    ['book','looking at a picture book'],['doll','playing with a doll'],['blaster','spraying water']],
+  [['plane','swooshing a plane overhead'],['doll','lifting a doll overhead'],['book','holding a picture book overhead']]
 ];
 const sharedActivities={
   bucket:['Bucket brigade',' share the bucket handle.'],
@@ -758,13 +678,18 @@ const standingVariants=[
 ];
 const sittingVariants=[
   {label:'sitting cross-legged',back:13,thigh:85,shin:91,upper:151,fore:121,spread:.90,fold:1.98},
-  {label:'kneeling',back:27,thigh:150,shin:270,upper:148,fore:118,spread:.22,fold:.04},
+  {label:'kneeling',back:20,thigh:137,shin:271,upper:149,fore:123,spread:.23,fold:.03},
   {label:'sitting with legs out',back:10,thigh:88,shin:90,upper:157,fore:128,spread:.22,fold:0}
 ];
 const bellyVariants=[
   {back:90,thigh:270,shin:268,upper:125,fore:66,spread:.08},
   {back:83,thigh:270,shin:266,upper:130,fore:53,spread:.21},
   {back:90,thigh:270,shin:271,upper:106,fore:79,spread:.29}
+];
+const backVariants=[
+  {back:275,thigh:90,shin:90,spread:.13},
+  {back:276,thigh:90,shin:91,spread:.22},
+  {back:274,thigh:87,shin:91,spread:.32}
 ];
 const bucketWall=new T.CylinderGeometry(1,.73,1,18,1,true);
 const bucketBottom=new T.CylinderGeometry(.74,.73,.045,18);
@@ -786,6 +711,12 @@ function addBucket(rig,piece) {
   part(bucketRim,plastic,x,y+height,z,radius,radius,radius);
   part(bucketWater,displayMaterial,x,y+height*.78,z,radius*.927,1,radius*.927);
   part(bucketHandle,alloy,x,y+height,z,radius,radius*lean,radius);
+  const splash=waterDrops([[0,.012,0,.009],[.024,.032,.009,.009,1.4],[-.022,.046,.022,.007,1.4],
+    [.012,.057,-.023,.007],[-.034,.015,-.019,.008]]);
+  splash.position.set(x,y+height*.84,z);
+  splash.userData.channel='foam';
+  rig.add(splash);
+  return splash;
 }
 function reachArm(shoulder,target,pole,upper,lower) {
   const delta=target.clone().sub(shoulder);
@@ -811,20 +742,20 @@ function child(person,pose,role=null){
 function buildChild(person,pose,role) {
   const {age,cm,width}=types[person.type];
   const tall=cm/100, w=ft(width)*(person.build??1);
+  const upperWidth=w*(person.shoulders??1),hipWidth=w*(person.hips??1);
+  const torsoDepth=w*(person.torsoDepth??1);
   const reaching=pose===1;
   const variant=person.variants?.[pose]??0;
   const [prop,label]=activities[pose][person.activities?.[pose]??0];
-  const activity={prop,label,held:pose===0};
+  const activity={prop,label,held:pose===0||pose===4||((pose===2||pose===3)&&prop==='blaster')||
+    (pose===2&&(prop==='plane'||prop==='doll'))};
   const propScale=(prop==='ball'?.84:.82)+tall*.12;
-  const stance=age<=2?[53,102,217]:age<=6?[66,113,210]:[78,124,204];
+  const stance=age<=2?[46,101,211]:age<=6?[57,111,207]:[67,121,202];
   let config=reaching
     ? {back:stance[0]+(variant-1)*5,thigh:stance[1]+(variant-1)*3,
       shin:stance[2]-(variant-1)*2,spread:.29+variant*.11,fold:.13}
-    : [standingVariants,null,sittingVariants,bellyVariants][pose][variant];
+    : [standingVariants,null,sittingVariants,bellyVariants,backVariants][pose][variant];
   if(pose===3)config={...config,back:[75,82,78][variant],thigh:272,shin:267};
-  if(role?.kind==='brace')config={...config,back:78,spread:.21};
-  if(role?.kind==='pancake')config={...config,back:82,spread:.14};
-  if(role?.kind==='ride')config={...sittingVariants[1],back:27,thigh:91,shin:233,spread:1.27,fold:.33};
   if(role?.kind==='helper' && pose===2)config={...sittingVariants[role.fold??1],back:32};
   if(role?.kind==='host' && pose===2)config={...sittingVariants[0],back:18,spread:1.00};
   const bucket=prop==='bucket'?{x:(variant-1)*w*.17,z:0,radius:Math.min(.115,.083+tall*.018),
@@ -847,26 +778,29 @@ function buildChild(person,pose,role) {
   const pants=denim;
   const hip=v();
   const shoulder=extend(hip,tall*.276,config.back);
-  const headRadius=tall*(person.type<2?.113:.093);
+  const headRadius=tall*(person.type<2?.113:.093)*(person.headBuild??1);
   const neck=extend(shoulder,tall*.047,config.back);
-  const head=extend(neck,headRadius*.75,reaching?95:pose===3?61:0);
-  const headPitch=role?.lookPitch??(reaching?(age<=2?.39:age<=6?.57:.69):role?.kind==='ride'?.24:
+  const head=extend(neck,headRadius*.75,pose===4?290:reaching?107:pose===3?61:0);
+  const headPitch=role?.lookPitch??(pose===4?-1.51:reaching?(age<=2?.48:age<=6?.56:.63):
     role?.kind==='helper'?.34:pose===3?.20:pose===2?.16:0);
   const headYaw=role?.lookYaw??(variant-1)*.08;
   const headPoint=(x,y,z)=>v(x,y,z).applyAxisAngle(v(1,0,0),headPitch).applyAxisAngle(v(0,1,0),headYaw).add(head);
   const feet=[];
-  limb(shirt,hip,shoulder,w*.37,w*.245,'jersey');
-  orb(pants,hip,w*.293,tall*.055,w*.21,'pelvis');
+  limb(shirt,hip,shoulder,upperWidth*.37,torsoDepth*.245,'jersey');
+  orb(pants,hip,hipWidth*.293,tall*.055,torsoDepth*.21,'pelvis');
   limb(skin,shoulder,head,headRadius*.34,headRadius*.36);
   orb(skin,head,headRadius*.84,headRadius,headRadius*.84,'head',{pitch:headPitch,yaw:headYaw});
   orb(hair,headPoint(0,headRadius*.34,-headRadius*.08),headRadius*.90,headRadius*.77,headRadius*.90,'hairHull',{proxy:true});
   orb(skin,headPoint(0,-headRadius*.157,headRadius*.89),headRadius*.118,headRadius*.09,headRadius*.105,'nose',{proxy:true});
-  if(person.hairStyle===3)orb(hair,headPoint(0,headRadius*.20,-headRadius*.83),headRadius*.21,headRadius*.36,headRadius*.22,'braid',{proxy:true});
+  for(const [x,y,z,rx,ry,rz] of hairLocks(person.hairStyle)){
+    orb(hair,headPoint(x*headRadius,y*headRadius,z*headRadius),
+      rx*headRadius,ry*headRadius,rz*headRadius,'braid',{proxy:true,pitch:headPitch,yaw:headYaw});
+  }
   const wrists=[],arms=[];
-  const propZ=shoulder.z+tall*.115;
+  const propZ=shoulder.z+tall*(reaching?.075:.115);
   if(bucket)bucket.z=propZ;
   for(const side of [-1,1]) {
-    const thigh=v(side*w*.145,hip.y,hip.z);
+    const thigh=v(side*hipWidth*.145,hip.y,hip.z);
     const knee=extend(thigh,tall*.208,config.thigh,side*config.spread);
     const ankle=extend(knee,tall*.206,config.shin,-side*(config.fold??0));
     if(person.shorts){
@@ -876,17 +810,29 @@ function buildChild(person,pose,role) {
     }else limb(pants,thigh,knee,w*.151,w*.160,'thigh',{denim:true});
     orb(person.shorts?skin:pants,knee,w*.101,w*.100,w*.102);
     limb(person.shorts?skin:denim,knee,ankle,w*.105,w*.105,'calf',{denim:!person.shorts});
-    feet.push(v(ankle.x,ankle.y-tall*.023,ankle.z+(pose===3?-.031:tall*.035)));
+    const flatLegs=pose===4||config.label==='sitting with legs out';
+    const kneeling=config.label==='kneeling';
+    const crossLegs=config.label==='sitting cross-legged';
+    const pitch=flatLegs?-.99-side*.055:crossLegs?-.22:kneeling?.32:0;
+    const yaw=pose===3||kneeling?Math.PI+side*.12:
+      crossLegs?Math.atan2(ankle.x-knee.x,ankle.z-knee.z):side*.11;
+    const collar=v(0,tall*.024,-tall*.031).applyAxisAngle(v(1,0,0),pitch).applyAxisAngle(v(0,1,0),yaw);
+    feet.push({point:ankle.clone().sub(collar),ankle,pitch,yaw});
     if(reaching) orb(pants,knee,w*.115,w*.122,w*.118);
-    const socket=v(side*w*.31,shoulder.y,shoulder.z);
+    const socket=v(side*upperWidth*.31,shoulder.y,shoulder.z);
     let elbow,wrist;
     if(role?.hands?.[side===1?1:0]) {
       [elbow,wrist]=reachArm(socket,role.hands[side===1?1:0],v(side*.86,-.40,-.34),tall*.151,tall*.137);
-    } else if(pose===0 && (side===1||prop==='binoculars')){
+    } else if(pose===4){
+      const raised=side===1||prop==='book';
+      const grip=raised?v(side*w*.22,shoulder.y+tall*.183,shoulder.z+tall*.065):
+        v(side*w*.41,shoulder.y-tall*.005,shoulder.z+tall*.13);
+      [elbow,wrist]=reachArm(socket,grip,v(side*.9,.03,.53),tall*.151,tall*.137);
+    } else if(activity.held && pose!==3 && (side===1||prop==='binoculars')){
       const binoculars=prop==='binoculars';
       const target=v(side*(binoculars?.037:w*.25),binoculars?head.y+.005:
-        shoulder.y-tall*(prop==='bubbles'?.035:prop==='plane'?.052:.12),
-      binoculars?head.z+headRadius*.85+.050:shoulder.z+tall*(prop==='bubbles'?.153:.158));
+        shoulder.y-tall*(prop==='bubbles'?.035:prop==='plane'||prop==='blaster'?.062:.12),
+      binoculars?head.z+headRadius*.85+.050:shoulder.z+tall*(prop==='blaster'?.213:.157));
       [elbow,wrist]=reachArm(socket,target,v(side*.78,-.53,-.32),tall*.151,tall*.137);
     } else if(bucket) {
       const ground=ankle.y-tall*.054;
@@ -910,6 +856,9 @@ function buildChild(person,pose,role) {
         const floor=Math.min(-tall*.055,ankle.y-tall*.054,knee.y-w*.102);
         const grip=v(w*.085,floor+propSizes[prop][1]*propScale*.83+tall*.019,wrist.z+tall*.045);
         [elbow,wrist]=reachArm(socket,grip,v(.79,-.39,-.38),tall*.151,tall*.137);
+      }else if(pose===2){
+        const grip=thigh.clone().lerp(knee,.68).add(v(-w*.02,tall*.032,.012));
+        [elbow,wrist]=reachArm(socket,grip,v(-.84,-.27,-.38),tall*.151,tall*.137);
       }
     }
     const armStart=components.length;
@@ -925,10 +874,11 @@ function buildChild(person,pose,role) {
     arms.push({start:armStart,end:components.length,socket,elbow,wrist,side});
     wrists.push(wrist);
     orb(skin,headPoint(side*headRadius*.82,0,0),headRadius*.16,headRadius*.23,headRadius*.15,'ear');
-    if(person.hairStyle===2)orb(hair,headPoint(side*headRadius*.72,headRadius*.12,-headRadius*.41),
-      headRadius*.21,headRadius*.44,headRadius*.22,'braid',{proxy:true});
   }
-  for(const foot of feet)orb(shirts[(person.shirt+3)%shirts.length],foot,w*.127,tall*.035,tall*.070,'sneaker',{yaw:pose===3?Math.PI:0});
+  for(const {point,ankle,pitch,yaw} of feet){
+    orb(person.shorts?skin:pants,ankle,w*.074,tall*.026,w*.076,'ankle');
+    orb(shirts[(person.shirt+3)%shirts.length],point,w*.126,tall*.034,tall*.065,'sneaker',{pitch,yaw});
+  }
   for(const part of components){
     const {half,direction,pitch,yaw}=part;
     part.axes=[v(half.x,0,0),v(0,half.y,0),v(0,0,half.z)];
@@ -943,10 +893,10 @@ function buildChild(person,pose,role) {
   const far=Math.max(...components.map(p=>p.point.z+reach(p,'z',1)));
   const scale=pose===0?tall/(top-bottom):child(person,0).scale;
   const center=(near+far)/2;
-  const bounds=components.filter(part=>part.material!==ink).map(({point,axes,kind})=>{
+  const bounds=components.map(({point,axes,kind},index)=>{
     axes=axes.map(axis=>axis.clone().multiplyScalar(scale));
     const radius=axis=>Math.max(shapeSupport(kind,...axes.map(a=>a[axis])),shapeSupport(kind,...axes.map(a=>-a[axis])));
-    return {x:point.x*scale,y:(point.y-bottom)*scale,z:(point.z-center)*scale,axes,kind,
+    return {x:point.x*scale,y:(point.y-bottom)*scale,z:(point.z-center)*scale,axes,kind,index,
       w:radius('x'),h:radius('y'),d:radius('z')};
   });
   const envelopes=[0,1,2,3].map(turn=>{
@@ -968,7 +918,7 @@ function makeKid(piece,expression='neutral') {
   rig.position.set(0,-piece.bottom*piece.scale,-piece.center*piece.scale);
   rig.scale.setScalar(piece.scale);
   group.add(rig);
-  const active=piece.pose===1||piece.activity.prop==='binoculars'||piece.role?.hands||piece.role?.shareToy?null:piece.arms[1];
+  const active=piece.activity.prop==='binoculars'||piece.role?.hands||piece.role?.shareToy?null:piece.arms[1];
   for(const [index,part] of piece.components.entries()) {
     const mesh=bodyPart(rig,part,piece.outfit);
     mesh.visible=!part.proxy;
@@ -980,13 +930,14 @@ function makeKid(piece,expression='neutral') {
   face.userData.channel='head';
   rig.add(face);
   const eyes=faceFeatures(face,{r:piece.headRadius,style:piece.hairStyle,eyeColor:piece.eyeColor,
-    skin:skins[piece.palette],hair:hairs[piece.hairColor??piece.palette],expression});
+    skin:skins[piece.palette],hair:hairs[piece.hairColor??piece.palette],expression,
+    glasses:piece.glasses,features:piece.features});
   group.userData.eyes=eyes;
   eyes.userData.channel='eyes';
   group.userData.rig=rig;
   group.userData.arm=active;
   if(!piece.role?.shareToy){
-    if(piece.bucket)addBucket(rig,piece);
+    if(piece.bucket)group.userData.foam=addBucket(rig,piece);
     else {
       const {prop,held}=piece.activity;
       const item=makeProp(prop,shirts[(piece.shirt+2)%shirts.length].color.getHex(),piece.propScale);
@@ -995,10 +946,12 @@ function makeKid(piece,expression='neutral') {
         item.position.copy(grip);
         item.position.z+=prop==='binoculars'?-.004:.017;
         item.position.y-=prop==='bubbles'?.035:prop==='pinwheel'?.026:.02;
+        if(piece.pose===4)item.rotation.x=-.20;
+        if(prop==='doll'&&piece.pose===2)item.rotation.z=.31;
         if(active)item.userData.channel='hand';
       }else{
         item.position.set(0,piece.bottom,piece.toyZ);
-        if(active&&(prop==='truck'||prop==='dinosaur'||prop==='boat'))item.userData.channel='toy';
+        if(active&&['truck','dinosaur','boat','doll','ball','blocks'].includes(prop))item.userData.channel='toy';
       }
       if(item.userData.spin){
         item.userData.spin.userData.channel='spin';
@@ -1030,9 +983,11 @@ function current() {
 const names=['Ari','Zuri','River','Sana','Remy','Noor','Jules','Kai','Amara','Sage','Sam','Mika','Téo','Imani','Avery','Nico','Sol','Leila','Ellis','Rowan','Yuna','Paz'];
 function person(type,rng=Math.random) {
   const random=limit=>Math.floor(rng()*limit);
-  return {type,palette:random(skins.length),hairStyle:random(4),shirt:random(shirts.length),
+  return {type,palette:random(skins.length),hairStyle:random(7),shirt:random(shirts.length),
     shorts:rng()<.4,build:[.78,.91,1.04,1.21,1.39][random(5)],
-    hairColor:random(hairs.length),eyeColor:random(4),outfit:random(3),
+    shoulders:[.88,1,1.12][random(3)],hips:[.88,1,1.12][random(3)],
+    torsoDepth:[.87,1,1.16][random(3)],headBuild:[.96,1,1.05][random(3)],
+    hairColor:random(hairs.length),eyeColor:random(4),outfit:random(6),features:random(3),glasses:rng()<.18,
     nickname:names[random(names.length)],line:random(4),
     variants:poses.map(()=>random(3)),activities:activities.map(list=>random(list.length)),phase:rng()*19};
 }
@@ -1045,13 +1000,24 @@ function shuffle(items,rng=Math.random) {
 }
 function crowd(seed) {
   let deck=[];
-  function rng(){
-    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-    return seed/4294967296;
-  }
+  const recent=[];
+  const rng=seededRandom(seed);
   return ()=>{
     if(!deck.length)deck=shuffle(types.map((_,i)=>i),rng);
-    return person(deck.pop(),rng);
+    const child=person(deck.pop(),rng);
+    if(recent.includes(child.nickname)){
+      const available=names.filter(name=>!recent.includes(name));
+      child.nickname=available[Math.floor(rng()*available.length)];
+    }
+    recent.push(child.nickname);
+    if(recent.length>4)recent.shift();
+    return child;
+  };
+}
+function seededRandom(seed){
+  return ()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
   };
 }
 function dealChild() {
@@ -1062,11 +1028,24 @@ function showQueue() {
   $('queuePanel').hidden=$('xrQueue').hidden=tally;
   if(tally)return;
   $('queue').replaceChildren(...queue.map(child=>{
-    const item=document.createElement('li'),age=document.createElement('span');
-    item.style.setProperty('--shirt','#'+shirts[child.shirt].color.getHexString());
-    item.textContent=child.nickname+' ';
-    age.textContent=types[child.type].age+' yrs';
-    item.append(age);
+    const item=document.createElement('li');
+    const portrait=document.createElement('span');
+    const name=document.createElement('span');
+    const age=document.createElement('span');
+    const years=types[child.type].age;
+    portrait.className='queue-portrait';
+    portrait.setAttribute('aria-hidden','true');
+    for(const [key,material] of [
+      ['shirt',shirts[child.shirt]],['skin',skins[child.palette]],['hair',hairs[child.hairColor]]
+    ])portrait.style.setProperty('--'+key,'#'+material.color.getHexString());
+    portrait.dataset.hair=child.hairStyle;
+    name.className='queue-name';
+    name.textContent=child.nickname;
+    age.className='queue-age';
+    age.textContent=years;
+    age.setAttribute('aria-label',years+' years old');
+    age.title=years+' years old';
+    item.append(portrait,name,age);
     return item;
   }));
   $('xrQueue').textContent='Up next · '+queue.map(child=>child.nickname+' ('+types[child.type].age+')').join(', ');
@@ -1108,7 +1087,7 @@ function mergeAvatar(avatar,piece) {
   const motion={};
   for(const [key,pivot] of Object.entries(pivots)){
     const group=new T.Group();
-    const parent=key==='eyes'?'head':key==='spin'||key==='foam'?'hand':null;
+    const parent=key==='eyes'?'head':(key==='spin'||key==='foam'&&piece.activity.held)?'hand':null;
     group.position.copy(pivot);
     if(parent&&motion[parent])group.position.sub(pivots[parent]);
     (motion[parent]??avatar).add(group);
@@ -1148,8 +1127,8 @@ function drawKid(piece,target,previous,expression='neutral') {
   return {...placedChild(piece,target),group};
 }
 function placedChild(piece,target) {
-  const {x,z,base,level,support,turn}=target;
-  return {...piece,x,z,base,level,support,turn,parts:solidParts(target,piece)};
+  const {x,z,base,turn}=target;
+  return {...piece,x,z,base,turn,parts:solidParts(target,piece)};
 }
 const groundDecal=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
 groundDecal.userData.reusable=true;
@@ -1183,12 +1162,12 @@ function refreshCarry(plan=null) {
   if(plan){
     for(const a of plan.actors.slice(0,-1)){
       a.original.group.visible=false;
-      const ghost=ghostKid(a.piece,plan.kind==='pile'&&a.target.level<plan.actors.length?'worried':'laughing');
+      const ghost=ghostKid(a.piece,'laughing');
       ghost.position.set(a.target.x,a.target.base,a.target.z);
       ghost.rotation.y=a.target.turn*Math.PI/2;groupPreview.add(ghost);
     }
   }
-  carry.add(ghostKid(plan?.piece??current(),plan?.kind==='pile'&&plan.level<plan.actors.length?'worried':plan?'laughing':'neutral'));
+  carry.add(ghostKid(plan?.piece??current(),plan?'laughing':'neutral'));
 }
 function groundPoint(x,y) {
   pointerRay(x,y);
@@ -1227,7 +1206,7 @@ function findCombo(piece) {
   return null;
 }
 function previewCombo() {
-  if(auto || moveCheck || tally || driver || !root.visible)return;
+  if(!roundInPlay()||auto||moveCheck||tally||driver||!root.visible)return;
   endGesture();
   if(suggestedTarget){
     commitPlacement(suggestedTarget,suggestedTarget.piece??current());aim(null);return;
@@ -1257,7 +1236,7 @@ function previewCombo() {
 }
 function refreshComboControls() {
   for(const button of document.querySelectorAll('[data-combo]')) {
-    button.disabled=Boolean(auto || moveCheck || tally || driver || !root.visible);
+    button.disabled=Boolean(!roundInPlay() || auto || moveCheck || tally || driver || !root.visible);
     button.textContent=suggestedTarget?(suggestedTarget.actors?'Place combo':parked.length?'Place here':'Place first child'):parked.length?'Find combo':'Set up a combo';
     button.setAttribute('aria-pressed',String(Boolean(suggestedTarget)));
   }
@@ -1265,7 +1244,7 @@ function refreshComboControls() {
 
 function aim(point) {
   hovered=point;
-  carry.visible=Boolean((point || suggestedTarget) && !auto && !moveCheck && !tally && !driver && root.visible);
+  carry.visible=Boolean(roundInPlay()&&(point||suggestedTarget)&&!auto&&!moveCheck&&!tally&&!driver&&root.visible);
   landing.visible=carry.visible;
   if(!carry.visible) {
     if(shownPlan)refreshCarry();
@@ -1290,7 +1269,7 @@ function aim(point) {
   showVisibility(carry,valid,!hidden);
 }
 function cyclePose() {
-  if(tally || auto || moveCheck) return;
+  if(!roundInPlay()||tally||auto||moveCheck)return;
   suggestedTarget=null;
   groupCache.clear();
   pose=(pose+1)%poses.length;
@@ -1299,7 +1278,7 @@ function cyclePose() {
   refresh();
 }
 function rotatePiece() {
-  if(tally||auto||moveCheck)return;
+  if(!roundInPlay()||tally||auto||moveCheck)return;
   suggestedTarget=null;
   facing=(facing+1)%4;
   aim(hovered);
@@ -1364,7 +1343,7 @@ function introduction(piece) {
   return lines[piece.line??0];
 }
 function updateSpeech() {
-  const show=!auto && !tally && !driver && root.visible && (mode==='3d' || marks.length===2);
+  const show=roundInPlay()&&!auto&&!tally&&!driver&&root.visible&&(mode==='3d'||marks.length===2);
   const bubble=$('speech');
   bubble.hidden=!show || mode==='xr';
   $('xrSpeech').hidden=!show || mode!=='xr';
@@ -1400,6 +1379,7 @@ function startAuto() {
     return;
   }
   clearEnding();
+  roundStarted=true;
   moveCheck=null;
   nextCheck=null;
   tally=false;
@@ -1499,7 +1479,7 @@ function tickAuto(time) {
   refresh();
 }
 function checkMove(){
-  if(auto||moveCheck||tally||driver||!root.visible)return;
+  if(!roundInPlay()||auto||moveCheck||tally||driver||!root.visible)return;
   if(suggestedTarget){
     commitPlacement(suggestedTarget,suggestedTarget.piece??current());
     return;
@@ -1561,11 +1541,11 @@ function refresh() {
     button.textContent=auto?'Stop auto-fill':'Auto-fill wedge';
   }
   for(const button of document.querySelectorAll('[data-pack]')){
-    button.disabled=unplaced || tally || driver || Boolean(auto||moveCheck);
+    button.disabled=!roundInPlay()||unplaced||tally||driver||Boolean(auto||moveCheck);
     button.textContent=moveCheck?'Checking moves…':suggestedTarget?'Place here':'Find a move';
   }
   for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally || Boolean(auto||moveCheck);
-  for(const button of document.querySelectorAll('[data-stance],[data-rotate]')) button.disabled=tally || Boolean(auto||moveCheck);
+  for(const button of document.querySelectorAll('[data-stance],[data-rotate]')) button.disabled=!roundInPlay()||tally||Boolean(auto||moveCheck);
   showQueue();
   for(const id of ['tally','xrTally']) $(id).hidden=!tally;
   $('resultBox').hidden=$('xrResearch').hidden=!tally;
@@ -1576,12 +1556,13 @@ function refresh() {
   showEstimate();
   if(tally)updateTally(count);
   updateDriverAside();
+  refreshRoundPanel();
   board.visible=!driver;
   if(driver || tally || unplaced) aim(null);
   else if(carry.visible) aim(hovered);
   else showVisibility();
 }
-function resetGame() {
+function resetGame(repeat=false) {
   clearEnding();
   endGesture();
   auto=null;
@@ -1603,7 +1584,10 @@ function resetGame() {
   yardDressing.reset();
   placementEffects.reset();
   queue=[];
-  crowdSeed=Math.floor(Math.random()*4294967296);
+  if(!repeat){
+    crowdSeed=Math.floor(Math.random()*4294967296);
+    layoutSeed=Math.floor(Math.random()*4294967296);
+  }
   nextInCrowd=crowd(crowdSeed);
   nextPerson=dealChild();
   pose=0;
@@ -1620,6 +1604,27 @@ function resetGame() {
   }
   else if(marks.length===2) say('Place the next child inside the wedge.');
 }
+function roundInPlay(){return mode!=='3d'||roundStarted;}
+function beginRound(){
+  roundStarted=true;
+  aim(v(0,0,Math.max(.38,current().depth+.07)));
+  refresh();
+  say('Aim at the green wedge and tap to place. Change pose if the child is visible.');
+  canvas.focus({preventScroll:true});
+}
+function restartRound(repeat){
+  roundStarted=false;
+  resetGame(repeat);
+  if(mode==='3d'){
+    screen.closest('.stage').scrollIntoView({block:'start'});
+    $('startRound').focus({preventScroll:true});
+  }
+}
+function refreshRoundPanel(){
+  $('roundIntro').hidden=mode!=='3d'||roundStarted||driver;
+  $('roundReview').hidden=mode!=='3d'||!reviewVisible;
+  if(reviewVisible)$('roundTotal').textContent=$('tally').textContent;
+}
 function advance() {
   suggestedTarget=null;
   groupCache.clear();
@@ -1631,11 +1636,11 @@ function advance() {
   aim(hovered);
 }
 function place(x,z) {
-  if(auto || moveCheck || tally || driver || (mode!=='3d' && marks.length<2)) return;
+  if(!roundInPlay()||auto||moveCheck||tally||driver||(mode!=='3d'&&marks.length<2))return;
   const piece=current();
   const target=targetAt(x,z,piece);
   if(!candidate(target,piece)) {
-    say(free(target,piece)?'This pose is visible here. Try a lower pose or move closer.':'Choose an open spot or aim a sitting or lying child over a lying child.');
+    say(free(target,piece)?'This pose is visible here. Try a lower pose or move closer.':'Choose an open spot or aim beside a playmate to try a combo.');
     return;
   }
   commitPlacement(target,piece);
@@ -1662,14 +1667,12 @@ function recordPlacement(target,piece,makeChild) {
   if(!target.actors){parked.push(makeChild(piece,target));return null;}
   const group={kind:target.kind,title:target.title,action:target.action,saved:target.saved,members:[]};
   target.actors.forEach(a=>{
-    const expression=target.kind==='pile'&&a.target.level<target.actors.length?'worried':'laughing';
-    const fresh=makeChild(a.piece,a.target,a.original,expression);
+    const fresh=makeChild(a.piece,a.target,a.original,'laughing');
     const member=a.original??fresh;
     if(a.original)Object.assign(member,fresh);
     else parked.push(member);
     member.playgroup=group;group.members.push(member);
   });
-  group.members.sort((a,b)=>a.level-b.level);
   return group;
 }
 
@@ -1710,8 +1713,7 @@ function beginGesture(group){
       });
       if(pathClear){windup=start;break;}
     }
-    const expr=group.kind==='pile'&&member.level<group.members.length?'worried':'laughing';
-    const live=makeKid(member,expr);live.position.copy(member.group.position);live.rotation.copy(member.group.rotation);
+    const live=makeKid(member,'laughing');live.position.copy(member.group.position);live.rotation.copy(member.group.rotation);
     member.group.visible=false;kids.add(live);
     actors.push({member,live,arm,windup,final,delay:i*.17});
   }
@@ -1743,22 +1745,32 @@ function updateGesture(time){
 function updateActivityClearance(){
   const half=sizes.width*.5,normal=Math.hypot(1,forwardSlope);
   for(const piece of parked){
-    const hull=piece.envelopes[piece.turn];
-    const clearance=Math.min(half+piece.x+hull.left,half-piece.x-hull.right,
-      piece.z+hull.near,displayDepth-piece.z-hull.far,
-      (forwardCeiling(piece.z)-piece.base-hull.ceiling)/normal);
     const motion=piece.group.userData.motion;
-    const broadphase=[piece.radius,piece.depth];
-    if(piece.turn%2)broadphase.reverse();
-    const closeToOther=parked.some(other=>{
-      if(other===piece)return false;
+    if(!motion)continue;
+    const [width,depth]=footprint(piece,piece.turn);
+    const nearby=parked.filter(other=>{
       const [w,d]=footprint(other,other.turn);
-      return Math.abs(piece.x-other.x)<broadphase[0]+w+.045&&
-        Math.abs(piece.z-other.z)<broadphase[1]+d+.045;
-    });
-    const closeToProp=mode==='3d'&&obstacles.some(({bounds})=>bounds.some(b=>
-      Math.abs(piece.x-b.x)<broadphase[0]+b.w+.045&&Math.abs(piece.z-b.z)<broadphase[1]+b.d+.045));
-    if(motion)motion.gain=T.MathUtils.clamp(clearance/.027,0,1)*(closeToOther||closeToProp ? .45 : 1);
+      return other!==piece&&Math.abs(piece.x-other.x)<width+w+.08&&Math.abs(piece.z-other.z)<depth+d+.08;
+    }).flatMap(other=>other.parts);
+    if(mode==='3d')for(const {bounds} of obstacles)nearby.push(...bounds);
+    function gain(moves,amplitude){
+      let margin=amplitude;
+      for(const part of piece.parts){
+        if(!moves(part.index))continue;
+        const {x,y,z,w,h,d}=part;
+        margin=Math.min(margin,half-Math.abs(x)-w,z-d,displayDepth-z-d,
+          (forwardCeiling(z)-y-h-Math.abs(forwardSlope)*d)/normal);
+        for(const other of nearby){
+          const gap=Math.max(Math.abs(x-other.x)-w-other.w,Math.abs(y-other.y)-h-other.h,
+            Math.abs(z-other.z)-d-other.d);
+          margin=Math.min(margin,Math.max(0,gap+.006));
+        }
+      }
+      return T.MathUtils.clamp(margin/amplitude,0,1);
+    }
+    const arm=piece.arms[1];
+    motion.headGain=gain(index=>['head','ear','hairHull','braid','nose'].includes(piece.components[index]?.kind),.029);
+    motion.handGain=motion.hand?gain(index=>index>=arm.start+3&&index<arm.end,.054):0;
   }
 }
 function blinkAt(t,period){
@@ -1771,28 +1783,39 @@ function updateIdle(time){
     if(!motion||!piece.group.visible)continue;
     const {head,eyes,hand,spin,foam,foamRest,toy,toyZ}=motion;
     const local=t+(piece.phase??0);
-    const gain=still?0:motion.gain??0;
+    const headAmount=still?0:motion.headGain??0,handAmount=still?0:motion.handGain??0;
+    const activity=piece.activity.prop;
     const cycle=local*(piece.pose===0?1.85:piece.pose===1?2.55:3.15);
-    head.rotation.x=gain*(.044*Math.sin(cycle)+.017*Math.sin(local*1.35));
-    head.rotation.y=gain*.059*Math.sin(local*1.53);
-    head.rotation.z=gain*.023*Math.sin(local*1.76);
+    head.rotation.x=headAmount*(.098*Math.sin(cycle)+.031*Math.sin(local*1.35));
+    head.rotation.y=headAmount*.111*Math.sin(local*1.53);
+    head.rotation.z=headAmount*.045*Math.sin(local*1.76);
     eyes.scale.y=still?1:blinkAt(local,3.4+(piece.phase??0)%2.25);
     if(hand){
-      const drawing=piece.activity.prop==='chalk',driving=piece.activity.prop==='truck';
-      hand.rotation.x=gain*(driving?.084:.057)*Math.sin(cycle);
-      hand.rotation.y=gain*(drawing?.13:.052)*Math.sin(cycle*(drawing?1.65:.8));
-      hand.rotation.z=gain*.026*Math.sin(local*2.04);
+      const tune={
+        plane:[.29,.29,.11,.66],blaster:[.12,.30,.08,.81],doll:[.20,.13,.25,.75],
+        truck:[.24,.13,.06,1.08],chalk:[.10,.29,.07,1.55],bucket:[.28,.07,.09,1.14],
+        blocks:[.26,.12,.08,.71],dinosaur:[.19,.25,.10,1.19]
+      }[activity]??[.14,.14,.10,.79];
+      const [pitch,yaw,roll,tempo]=tune,t=cycle*tempo;
+      const stroke=piece.pose===3?-(1+Math.cos(t))*.49:Math.sin(t);
+      hand.rotation.x=handAmount*pitch*stroke;
+      hand.rotation.y=handAmount*yaw*Math.sin(t*.88+.31);
+      hand.rotation.z=handAmount*roll*Math.sin(t*.66);
     }
     if(toy){
-      toy.position.z=toyZ+gain*.014*Math.sin(cycle);
-      toy.rotation.y=gain*.08*Math.sin(cycle*.87);
+      toy.position.z=toyZ+handAmount*(activity==='truck'?.047:.022)*Math.sin(cycle);
+      toy.rotation.y=handAmount*(activity==='dinosaur'?.29:.14)*Math.sin(cycle*.87);
+      toy.rotation.x=handAmount*(activity==='doll'?.24:.07)*Math.sin(cycle);
     }
     if(spin)spin.rotation.z=still?0:local*3.8+.65*Math.sin(local*1.97);
     if(foam){
-      const cycle=(local*.74)%1;
-      foam.visible=still||cycle<.74;
+      const spray=activity==='blaster',splash=activity==='bucket';
+      const burst=(local*(spray?.99:splash?.87:.74))%1;
+      foam.visible=!still&&burst<(spray?.56:splash?.67:.74);
       foam.position.copy(foamRest);
-      if(!still){foam.position.y+=cycle*.057;foam.position.z+=cycle*.096;}
+      foam.position.y+=splash?Math.sin(burst*Math.PI)*.105:spray?-.063*burst*burst:.091*burst;
+      foam.position.z+=spray?.21*burst:.096*burst;
+      foam.scale.setScalar(.58+burst*.83);
     }
   }
   if(driverHead){
@@ -1850,7 +1873,7 @@ function startEstimate(score){
   estimate={best:score,score,trial:0,search:null,next:crowd(crowdSeed),board:[],cache:new Map(),done:false};
 }
 function* benchmarkMove(identity,trial){
-  const order=trial?[3,2,1,0]:[2,3,1,0];
+  const order=trial?[3,2,4,1,0]:[2,3,4,1,0];
   const partners=availablePartners(false).slice(0,4);
   for(const index of order.slice(0,2)){
     const piece=child(identity,index);
@@ -1905,20 +1928,16 @@ function showEstimate(){
   const message=!done?'Estimating this round’s potential…':best?
     Math.round(score/best*100)+'% of estimated potential · '+score+' of '+best+' children hidden.':
     'Estimated potential · 0 children hidden.';
-  if(result.textContent!==message)result.textContent=xr.textContent=message;
+  if(result.textContent!==message)result.textContent=xr.textContent=$('roundPotential').textContent=message;
 }
 
 function setObstacles(){
   clear(streetProps);
-  obstacles=makeStreetProps({width:sizes.width,length:Math.min(5,blindDistance(0)),ceiling:forwardCeiling});
+  obstacles=makeStreetProps({width:sizes.width,length:Math.min(5,blindDistance(0)),ceiling:forwardCeiling,rng:seededRandom(layoutSeed)});
   for(const obstacle of obstacles)streetProps.add(obstacle.group);
 }
-const impactMarks=new T.Group();
-const bowlingBalls=new T.Group();
-const impactRing=new T.RingGeometry(.82,1,28).rotateX(-Math.PI/2);
-const impactMaterial=new T.MeshBasicMaterial({color:0x963b31,transparent:true,opacity:.65,
-  side:T.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
-root.add(impactMarks,bowlingBalls);
+const inflatables=new T.Group();
+root.add(inflatables);
 
 function endingCaption(title,line,impact=false) {
   $('endingCaption').hidden=false;
@@ -1933,15 +1952,24 @@ function updateDriverAside(){
     'Looks clear from up here. Must be a very quiet neighborhood.';
 }
 function clearEnding(){
+  reviewVisible=false;
   if(!ending)return;
   for(const {piece} of ending.paths)piece.group.visible=true;
-  impactMarks.clear();
-  bowlingBalls.clear();
+  inflatables.clear();
   for(const vehicle of [model,driverAvatar]){
     vehicle.position.set(0,0,0);
     vehicle.rotation.y=0;
   }
-  for(const obstacle of obstacles)obstacle.group.position.x=obstacle.x;
+  for(const wheel of coachwork.userData.wheels){
+    wheel.steering.rotation.y=0;
+    wheel.roll.rotation.x=0;
+  }
+  for(const obstacle of obstacles){
+    obstacle.group.visible=true;
+    obstacle.group.position.set(obstacle.x,0,obstacle.z);
+    obstacle.group.rotation.set(0,obstacle.turn*Math.PI/2,0);
+    obstacle.kick=null;
+  }
   $('endingCaption').hidden=true;
   ending=null;
 }
@@ -1950,44 +1978,97 @@ function startEnding(){
   clearEnding();
   endGesture();
   const paths=visiblePlaced.length?[]:parked.map(piece=>({
-    piece,contact:piece.z+piece.envelopes[piece.turn].near,hit:false
+    piece,contact:piece.z+piece.envelopes[piece.turn].near
   }));
   const lastContact=Math.max(0,...paths.map(path=>path.contact));
   const turnAt=Math.max(4.85,lastContact+.39);
-  ending={paths,lastContact,turnAt,x:0,z:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
+  const route=createDeparture({approach:turnAt,wheelbase:inch(profile.wheelbase),
+    rearAxle:inch(profile.frontAxle+profile.wheelbase)});
+  ending={paths,turnAt,route,x:0,z:0,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
   driver=false;
+  driverLookYaw=driverLookPitch=0;
   setView();
   refresh();
   const hidden=hiddenKids().length;
-  endingCaption(noMoves?'No move for the next child':'Round ended',
-    hidden+' '+(hidden===1?'child hidden.':'children hidden.'));
+  endingCaption(noMoves?'No move for the next child':'Round complete',
+    hidden+' '+(hidden===1?'child hidden.':'children hidden.')+' Time to see what the driver does.');
 }
-function ballForImpact(path,t){
-  const {piece}=path;
-  const group=new T.Group();
-  const r=.085;
-  roundedPart(group,shirts[piece.shirt],0,0,0,r*2,r*2,r*2);
-  for(const [x,y] of [[-.026,.027],[.026,.027],[.003,-.010]]){
-    roundedPart(group,ink,x,y,Math.sqrt(r*r-x*x-y*y),.027,.027,.009);
-  }
-  bowlingBalls.add(group);
-  const phase=piece.phase??0;
-  const side=piece.x===0?(phase%2>1?1:-1):Math.sign(piece.x);
-  path.ball={group,r,t,side,delay:phase%1};
+function inflatableCopy(original){
+  const standIn=new T.Group();
+  original.updateWorldMatrix(true,true);
+  const inverse=original.matrixWorld.clone().invert();
+  original.traverseVisible(part=>{
+    if(!part.isMesh||part.material===groundShade)return;
+    const copy=new T.Mesh(part.geometry,part.material);
+    copy.matrixAutoUpdate=false;
+    copy.matrix.multiplyMatrices(inverse,part.matrixWorld);
+    standIn.add(copy);
+  });
+  standIn.position.copy(original.position);
+  standIn.rotation.copy(original.rotation);
+  standIn.scale.copy(original.scale);
+  inflatables.add(standIn);
+  original.visible=false;
+  return standIn;
 }
-function updateBowling(time,paths,still){
-  for(const path of paths){
-    if(!path.ball)continue;
-    const {group,r,t,side,delay}=path.ball,age=still?3:Math.max(0,time-t);
-    const travel=1-Math.exp(-age*1.57);
-    const bounce=still?0:Math.abs(Math.sin(age*11.1))*Math.exp(-age*3.55)*.44;
-    group.position.set(path.piece.x+travel*side*(.63+delay*.76),r+bounce,
-      path.piece.z+travel*(.54+delay*.78));
-    group.rotation.set(travel*9.3,delay,travel*-side*10);
+function swapInflatables(){
+  const children=ending.paths.map(({piece})=>{
+    const [width,depth]=footprint(piece,piece.turn);
+    const group=inflatableCopy(piece.group);
+    return {group,restScale:group.scale.clone(),kind:'child',turn:piece.turn,
+      x:piece.x,z:piece.z,side:Math.sign(piece.x)||1,inflatable:true,
+      bounds:[{w:width,h:piece.height*.5,d:depth}]};
+  });
+  const loose=obstacles.map(obstacle=>{
+    if(!obstacle.animate)return obstacle;
+    const group=inflatableCopy(obstacle.group);
+    return {...obstacle,group,restScale:group.scale.clone(),inflatable:true};
+  });
+  ending.loose=[...loose,...children];
+}
+function moveLooseProps(car,t,still){
+  const sin=Math.sin(car.yaw),cos=Math.cos(car.yaw),bodyWidth=inch(profile.width)*.5;
+  for(const obstacle of ending.loose){
+    const object=obstacle.group,air=obstacle.inflatable;
+    const ext=obstacle.bounds[0];
+    if(!obstacle.kick){
+      const dx=obstacle.x-car.x,dz=obstacle.z-car.z;
+      const ahead=dx*sin+dz*cos,lateral=dx*cos-dz*sin;
+      const width=Math.abs(cos)*ext.w+Math.abs(sin)*ext.d;
+      const depth=Math.abs(sin)*ext.w+Math.abs(cos)*ext.d;
+      if(Math.abs(lateral)>bodyWidth+width||ahead>depth+.025||ahead< -inch(profile.length))continue;
+      const sign=Math.abs(lateral)>.07?Math.sign(lateral):obstacle.side;
+      const slide=air?2.15:ext.h>.31?1.22:Math.max(1.20,2.65-ext.w-ext.d);
+      obstacle.kick={t,vx:cos*sign*slide+sin*.67,vz:-sin*sign*slide+cos*.67,sign};
+    }
+    const {t:start,vx,vz,sign}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
+    const drag=(1-Math.exp(-age*1.75))*(air?1.18:1);
+    const tip=obstacle.kind==='ball'?.72:obstacle.kind==='pool'?.18:.97;
+    const bounce=still?0:Math.abs(Math.sin(age*11.4))*Math.exp(-age*4.5)*(air?.41:.21)*tip;
+    object.rotation.y=obstacle.turn*Math.PI/2+sign*drag*1.72;
+    object.rotation.x=drag*tip*(obstacle.kind==='ball'?6.3:air?1.01:.43);
+    object.rotation.z=sign*drag*tip*(obstacle.kind==='ball'?3.9:air?1.69:1.43);
+    const rise=(Math.abs(Math.sin(object.rotation.z))*Math.min(ext.w,.4)+
+      Math.abs(Math.sin(object.rotation.x))*Math.min(ext.d,.4))*(obstacle.kind==='ball'?0:.64);
+    object.position.set(obstacle.x+vx*drag,bounce+rise,obstacle.z+vz*drag);
+    if(air){
+      const squash=still?0:.22*Math.exp(-age*5.1)*Math.sin(age*17);
+      object.scale.set(1+squash*.47,1-squash,1-squash*.59).multiply(obstacle.restScale);
+      if(age>2.45)object.visible=false;
+    }
   }
 }
 function tickEnding(time){
-  if(!ending||ending.phase==='result')return;
+  if(!ending)return;
+  if(ending.phase==='result'){
+    if(!ending.reviewed&&time-ending.settledAt>=2000){
+      ending.reviewed=true;
+      reviewVisible=true;
+      refreshRoundPanel();
+      if(screen.getBoundingClientRect().bottom>100)$('roundReviewTitle').focus({preventScroll:true});
+    }
+    return;
+  }
   const elapsed=time-ending.start;
   if(elapsed<1250)return;
   if(ending.phase==='count'){
@@ -2001,6 +2082,7 @@ function tickEnding(time){
   if(elapsed<3200)return;
   if(!ending.paths.length){
     ending.phase='result';
+    ending.settledAt=time;
     endingCaption(parked.length?'The car stayed parked.':'Nobody was in the blind zone.',
       parked.length?'The driver saw a child and stopped before pulling away.':'The next child was too large to hide in this setup.');
     refresh();
@@ -2008,49 +2090,40 @@ function tickEnding(time){
   }
   if(ending.phase==='glance'){
     ending.phase='launch';
-    endingCaption('From the driver’s seat','“Right. Off we go.”');
+    swapInflatables();
+    endingCaption('Inflatable stand-ins','The children and pets have swapped to inflatable look-alikes.');
   }
-  const t=ending.reduced?7.2:(elapsed-3200)/1000;
+  const t=ending.reduced?ending.route.completeAt:(elapsed-3200)/1000;
   if(ending.phase==='launch'&&t>.94){
     ending.phase='drive';
     driver=false;
     refresh();
     board.visible=false;
-    endingCaption('The driver pulled away.','The children were still in front of the hood.');
+    endingCaption('The driver pulled away.','The inflatable stand-ins are in the blind zone.');
     setView();
   }
-  const radius=T.MathUtils.clamp(9.75-ending.turnAt,1.3,3.35);
-  const turn=T.MathUtils.clamp((t-2.55)/1.05,0,1)*Math.PI/2;
-  const tail=Math.max(0,t-3.60);
-  const x=radius*(1-Math.cos(turn))+tail*(3.8+tail*.68);
-  const z=t<2.55?ending.turnAt*(t/2.55)**1.64:ending.turnAt+radius*Math.sin(turn);
-  ending.x=x;ending.z=z;
+  const car=ending.route.at(t);
+  ending.x=car.x;ending.z=car.z;
   for(const vehicle of [model,driverAvatar]){
-    vehicle.position.set(x,0,z);
-    vehicle.rotation.y=turn;
+    vehicle.position.set(car.x,0,car.z);
+    vehicle.rotation.y=car.yaw;
+  }
+  for(const wheel of coachwork.userData.wheels){
+    wheel.steering.rotation.y=wheel.front?car.steer:0;
+    wheel.roll.rotation.x=car.distance/wheel.radius;
   }
   if(ending.phase==='launch')setView();
-  for(const obstacle of obstacles){
-    const time=obstacle.animate?t*1.9:Math.max(0,z-obstacle.z+.15)*1.5;
-    obstacle.group.position.x=obstacle.x+obstacle.side*Math.min(1,time)*sizes.width*.70;
+  for(let next=ending.lastPhysics+.08;next<t;next+=.08){
+    moveLooseProps(ending.route.at(next),next,ending.reduced);
   }
-  for(const path of ending.paths){
-    if(path.hit||z<=path.contact)continue;
-    path.hit=true;
-    ballForImpact(path,t);
-    const {piece}=path;
-    piece.group.visible=false;
-    const mark=new T.Mesh(impactRing,impactMaterial);
-    mark.position.set(piece.x,.012,piece.z);
-    mark.scale.set(Math.max(.11,piece.radius),1,Math.max(.11,piece.depth));
-    mark.rotation.y=piece.turn*Math.PI/2;
-    impactMarks.add(mark);
-  }
-  updateBowling(t,ending.paths,ending.reduced);
-  if(t>=7){
+  moveLooseProps(car,t,ending.reduced);
+  ending.lastPhysics=t;
+  if(t>=ending.route.completeAt){
+    inflatables.clear();
     ending.phase='result';
+    ending.settledAt=time;
     const count=ending.paths.length;
-    endingCaption(count===1?'One child was run over.':count+' children were run over.',
+    endingCaption(count===1?'One inflatable stand-in was in the way.':count+' inflatable stand-ins were in the way.',
       '“Great. Now I’m going to be another twenty minutes late.”',true);
     refresh();
     board.visible=false;
@@ -2065,19 +2138,28 @@ window.addEventListener('keydown',event=>{
     event.target.closest('input, select, textarea, [contenteditable]'))return;
   if(event.key.toLowerCase()==='r')cyclePose();
   if(event.key.toLowerCase()==='q')rotatePiece();
+  if(event.code==='Space'&&event.target===canvas&&roundInPlay()&&!tally&&!driver&&!auto&&!moveCheck){
+    event.preventDefault();
+    if(suggestedTarget)commitPlacement(suggestedTarget,suggestedTarget.piece??current());
+    else if(hovered)place(hovered.x,hovered.z);
+  }
 });
 for(const button of document.querySelectorAll('[data-finish]')) button.onclick=()=>finish();
-for(const button of document.querySelectorAll('[data-reset]')) button.onclick=resetGame;
+for(const button of document.querySelectorAll('[data-reset]')) button.onclick=()=>restartRound(false);
 for(const button of document.querySelectorAll('[data-pack]')) button.onclick=checkMove;
 
 function setView() {
   if (mode !== '3d') return;
+  const viewField=driver?74:49;
+  if(camera.fov!==viewField){camera.fov=viewField;camera.updateProjectionMatrix();}
   $('overview').hidden=!groupFocus||driver;
   if(!driver&&viewZoom!==1&&!ending)$('overview').hidden=false;
   if(driver) {
     const z=ending?.phase==='launch'?ending.z:0;
     camera.position.copy(eye()).add(v(0,0,z));
-    camera.lookAt(sizes.offset,sizes.hood*.76,5+z);
+    const pitch=-Math.atan(.348)+driverLookPitch;
+    camera.lookAt(camera.position.clone().add(v(-Math.sin(driverLookYaw)*Math.cos(pitch),
+      Math.sin(pitch),Math.cos(driverLookYaw)*Math.cos(pitch))));
   } else if(ending?.phase==='drive'||(ending?.phase==='result'&&ending.paths.length)){
     const aspect=Math.max(1,.89/camera.aspect);
     camera.position.set(-7.5*aspect,4.36*aspect,ending.turnAt+6.4*aspect);
@@ -2110,6 +2192,7 @@ function syncView() {
 $('driver').onclick = () => {
   clearEnding();
   driver = !driver;
+  driverLookYaw=driverLookPitch=0;
   if(driver){stopAuto();moveCheck=null;}
   setView();
   refresh();
@@ -2119,6 +2202,7 @@ $('revealDriver').onclick=()=>{
   if(inEnding){
     clearEnding();
     driver=true;
+    driverLookYaw=driverLookPitch=0;
     setView();
     refresh();
   }else $('driver').click();
@@ -2126,6 +2210,16 @@ $('revealDriver').onclick=()=>{
   $('driver').focus({preventScroll:true});
 };
 $('replayEnding').onclick=startEnding;
+$('startRound').onclick=beginRound;
+$('startDemo').onclick=startAuto;
+$('retryRound').onclick=()=>restartRound(true);
+$('newRound').onclick=()=>restartRound(false);
+$('reviewRound').onclick=()=>{
+  clearEnding();
+  driver=false;
+  setView();
+  refresh();
+};
 $('overview').onclick=()=>{groupFocus=null;viewZoom=1;setView();};
 function pointerRay(x,y) {
   const bounds = screen.getBoundingClientRect();
@@ -2134,6 +2228,8 @@ function pointerRay(x,y) {
 }
 let drag;
 const canvas=renderer.domElement;
+canvas.tabIndex=0;
+canvas.setAttribute('aria-label','Driveway scene');
 canvas.addEventListener('wheel',event=>{
   if(mode!=='3d'||driver||ending||event.ctrlKey)return;
   event.preventDefault();
@@ -2149,6 +2245,11 @@ canvas.oncontextmenu=e=>{
 };
 canvas.onpointerdown=e=>{
   if(!e.isPrimary || e.button!==0) return;
+  if(mode==='3d'&&driver){
+    drag={x:e.clientX,y:e.clientY,id:e.pointerId,look:true,yaw:driverLookYaw,pitch:driverLookPitch};
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   suggestedTarget=null;
   refreshComboControls();
   for(const button of document.querySelectorAll('[data-pack]')){
@@ -2165,7 +2266,11 @@ canvas.onpointerdown=e=>{
 };
 canvas.onpointermove=e=>{
   if(!e.isPrimary) return;
-  if(drag?.orbit) {
+  if(drag?.look){
+    driverLookYaw=T.MathUtils.clamp(drag.yaw+(e.clientX-drag.x)*.005,-.74,.74);
+    driverLookPitch=T.MathUtils.clamp(drag.pitch-(e.clientY-drag.y)*.004,-.18,.18);
+    setView();
+  }else if(drag?.orbit) {
     aim(null);
     azimuth=drag.azimuth-(e.clientX-drag.x)*.009;
     altitude=T.MathUtils.clamp(drag.altitude+(e.clientY-drag.y)*.008,.14,1.48);
@@ -2176,6 +2281,7 @@ canvas.onpointerup=e=>{
   if(!drag || e.pointerId!==drag.id) return;
   const gesture=drag;
   drag=null;
+  if(gesture.look)return;
   const tap=Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<8;
   if(mode==='camera' && marks.length<2) {
     if(tap) markCamera(e.clientX,e.clientY);
@@ -2210,6 +2316,7 @@ function restartAlignment() {
 function setMode(next) {
   clearEnding();
   mode = next;
+  if(next!=='3d'){camera.fov=49;camera.updateProjectionMatrix();}
   estimate=null;
   viewZoom=1;
   groupFocus=null;$('overview').hidden=true;

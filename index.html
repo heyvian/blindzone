@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#20312f">
+<meta name="theme-color" content="#f1eee3">
 <meta name="description" content="Someone’s late for a very important meeting. How many kids can play right in front of the parked car before the driver sees any of them? A street-safety satire in 3D and AR.">
 <link rel="manifest" href="./ar.webmanifest">
 <link rel="stylesheet" href="./street.css">
@@ -13,15 +13,16 @@
 <main>
 <header class="mast">
   <div class="identity"><span class="mark" aria-hidden="true"></span><h1>The Blind Zone</h1></div>
-  <nav aria-label="On this page"><a href="#play">Play</a><a href="#evidence">The real story <span aria-hidden="true">↘</span></a></nav>
+  <nav aria-label="On this page"><a class="nav-play" href="#play">Play</a><a href="#evidence">The real story <span aria-hidden="true">↘</span></a></nav>
 </header>
 <div class="intro">
-  <h2>Someone’s late for a very important meeting.</h2>
+  <h2>Someone’s late for a <span>very important meeting.</span></h2>
   <p>The neighborhood kids had the nerve to play outside. See how many can fit in front of the parked car, then see how many the driver can spot over the hood.</p>
 </div>
 <div class="layout" id="play">
 <section class="stage" aria-label="Game">
   <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" class="primary" aria-pressed="false">Driver’s view</button></div></div>
+  <div id="queuePanel" class="queue-panel"><span class="field-label">Up next</span><ol id="queue" aria-label="Upcoming children"></ol></div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
     <div class="score"><output id="score">0</output><div><span>children hidden</span><small id="bestScore"></small></div></div>
@@ -31,16 +32,33 @@
     <div id="endingCaption" class="driver-aside ending-caption" role="status" hidden>
       <strong id="endingTitle"></strong><span id="endingLine"></span>
     </div>
+    <section id="roundIntro" class="round-screen" aria-labelledby="roundIntroTitle" hidden>
+      <div class="round-card">
+        <h3 id="roundIntroTitle">How many can play unseen?</h3>
+        <p>Place the next child in the green wedge. Change pose or rotate to make room. Try a combo when two children can share a toy.</p>
+        <div class="row"><button id="startRound" class="primary">Start round</button><button id="startDemo">Watch auto-fill</button></div>
+      </div>
+    </section>
+    <section id="roundReview" class="round-screen" aria-labelledby="roundReviewTitle" hidden>
+      <div class="round-card">
+        <h3 id="roundReviewTitle" tabindex="-1">Round complete</h3>
+        <p id="roundTotal"></p><p id="roundPotential"></p>
+        <div class="row">
+          <button id="retryRound" class="primary">Try same lineup</button><button id="newRound">New round</button><button id="reviewRound">Review driveway</button>
+        </div>
+      </div>
+    </section>
     <span class="cross" id="cross" hidden aria-hidden="true"></span>
     <button id="placement" class="primary" hidden></button>
   </div>
   <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
   <div class="dock">
-    <div class="piece-row"><div><span id="pieceLabel" class="field-label">Child in play</span><strong id="next">Standing</strong><small id="activity"></small></div>
-      <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-rotate>Rotate <kbd>Q</kbd></button></div>
+    <div class="round-tools">
+      <div class="piece-row"><div><span id="pieceLabel" class="field-label">Child in play</span><strong id="next">Standing</strong><small id="activity"></small></div>
+        <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-rotate>Rotate <kbd>Q</kbd></button></div>
+      </div>
     </div>
-    <div id="queuePanel" class="queue-panel"><span class="field-label">Up next</span><ol id="queue" aria-label="Upcoming children"></ol></div>
-    <div class="actions"><button data-combo class="primary">Set up a combo</button><button data-pack>Find a move</button><button data-finish>Ready to go</button><button data-reset class="quiet">Reset</button></div>
+    <div class="actions"><button data-combo>Set up a combo</button><button data-pack>Find a move</button><button data-finish class="primary">Ready to go</button><button data-reset class="quiet">Restart</button></div>
     <p id="status" role="status">Aim the ghost and tap the pavement to place.</p>
     <div class="result" id="resultBox" hidden>
       <p id="tally" hidden></p>
@@ -50,7 +68,7 @@
       <button id="replayEnding" hidden>Replay ending</button>
       <a href="#evidence">The real story ↘</a>
     </div>
-    <details><summary>Controls &amp; playgroups</summary><p>Point at the pavement to move the ghost. Use R or right-click to change pose, Q to rotate, and the mouse wheel to zoom. Tap a placed child to change their pose. Drag outside the wedge to orbit.</p><p>Each child comes from the queue. Fit them around whatever is already in the way. Aim beside a playmate or choose Find combo. Choose Find a move to check an open spot or combo. The round ends if the game finds no fit for the current child, or when you press Ready to go.</p><p>The potential shown at the end is the best score found by two practice runs with the same queue and setup, or your score if it was higher.</p></details>
+    <details><summary>Controls &amp; playgroups</summary><p>Point at the pavement to aim. Tap to place or press Space while the scene is focused. Use R to change pose, Q to rotate, and the mouse wheel to zoom. Drag outside the wedge to orbit. In Driver’s view, drag to look around from the seat.</p><p>Fit each child from the queue around the obstacles. Aim beside a playmate to start a combo, or choose Find a move for a hint. The round ends when there’s nowhere for the current child to fit or you press Ready to go.</p><p>The potential shown at the end is the best score found by two practice runs with the same queue and setup, or your score if it was higher.</p></details>
   </div>
 </section>
 <aside class="panel" aria-label="Vehicle setup">

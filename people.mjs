@@ -12,7 +12,8 @@ export const contours={
   arm:[[-1,.70,.72,0],[-.76,.95,.95,0],[-.33,1,1,0],[.35,.85,.83,0],[.86,.72,.73,0],[1,.60,.61,0]],
   forearm:[[-1,.70,.72,0],[-.71,.98,.96,0],[-.27,1,1,0],[.40,.76,.77,0],[.89,.58,.63,0],[1,.47,.58,0]],
   head:[[-1,.20,.38,.10],[-.91,.44,.56,.12],[-.68,.71,.79,.105],[-.35,.88,.88,.08],[.00,.975,.97,.015],[.27,1,1,-.007],[.52,.97,.98,-.04],[.76,.81,.82,-.06],[.92,.53,.58,-.065],[1,.13,.17,-.055]],
-  sneaker:[[-1,.62,.72,.03],[-.91,.92,.91,.035],[-.56,1,1,.015],[-.32,.98,.99,0],[-.13,.92,.92,-.04],[.24,.86,.76,-.16],[.70,.74,.47,-.32],[1,.56,.32,-.39]]
+  sneaker:[[-1,.71,.81,.015],[-.94,.90,.96,.023],[-.76,.98,1,.022],[-.54,1,1,.019],
+    [-.31,.95,.97,.002],[-.08,.89,.87,-.055],[.20,.83,.71,-.16],[.57,.75,.49,-.29],[.82,.68,.38,-.36],[1,.54,.31,-.39]]
 };
 const models=new Map();
 function loft(key){
@@ -56,6 +57,11 @@ function textured(base,part,style){
       c.strokeStyle='#f5f1df';c.lineWidth=4;
       for(let i=0;i<3;i++){c.beginPath();c.moveTo(start-14-i*2,85+i*17);c.lineTo(start+14+i*2,91+i*17);c.stroke();}
     }
+    c.strokeStyle='#f5f4dd';c.lineWidth=5;
+    for(const x of [68,188]){
+      c.beginPath();c.moveTo(x-23,155);c.quadraticCurveTo(x+1,165,x+19,137);c.stroke();
+      c.fillStyle='#a4aaa5';c.fillRect(x-20,182,39,4);
+    }
   }else{
     const end=part==='jersey'?239:part==='sleeve'?9:part==='pelvis'?15:231;
     if(style===1&&(part==='jersey'||part==='sleeve')){
@@ -66,6 +72,18 @@ function textured(base,part,style){
     if(part==='jersey'){
       c.fillStyle='#bcc2c0';c.fillRect(0,0,256,12);
       if(style===2){for(const x of [0,255]){c.fillStyle='#b7bdbc';c.fillRect(x-24,82,48,39);c.fillStyle='#dfdfd4';c.fillRect(x-24,84,48,3);}}
+      if(style===3){
+        c.fillStyle='#bdc5c0';c.fillRect(0,18,256,48);
+        c.fillStyle='#e4e5d8';c.fillRect(0,65,256,7);
+      }
+      if(style===4)for(const x of [-9,121,247]){
+        c.fillStyle='#e9eadf';
+        c.beginPath();c.moveTo(x,72);c.lineTo(x+11,87);c.lineTo(x,103);c.lineTo(x-11,87);c.fill();
+      }
+      if(style===5){
+        c.fillStyle='#b9c2bf';c.fillRect(0,164,256,72);
+        c.strokeStyle='#e4e7dc';c.lineWidth=2;c.strokeRect(13,66,22,26);
+      }
     }
     if(part==='thigh'||part==='calf'){
       c.fillStyle='#b9bdbd';for(const x of [65,191])c.fillRect(x,0,2,256);
@@ -107,8 +125,9 @@ function hairMesh(style) {
   const xyz=[],uv=[],index=[],w=40,h=12;
   for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
     const a=i*2*Math.PI/w,front=Math.cos(a),u=j/h;
-    const fringe=style===0?.10*Math.sin(a*4+.5):style===1?.10*Math.sin(a*7):.04*Math.cos(a*5);
-    const end=1.67-.56*front+fringe,lat=.018+u*end;
+    const fringe=style===0?.12*Math.sin(a*3+.5):style===1?.12*Math.sin(a*8):style===5?.13*Math.cos(a*2):.06*Math.cos(a*5);
+    const hairline=style===5?1.97:style===6?1.87:1.67;
+    const end=hairline-.56*front+fringe,lat=.018+u*end;
     const y=Math.cos(lat),[width,depth,z]=scalp(y),lift=.036+.011*Math.sin(a*(style===1?16:9)+u*2);
     const crown=Math.min(1,Math.sin(lat)*7);
     xyz.push((width+lift)*Math.sin(a)*crown,y+.043,z+(depth+lift)*front*crown);
@@ -118,7 +137,23 @@ function hairMesh(style) {
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(index);g.computeVertexNormals();g.userData.reusable=true;models.set(key,g);return g;
 }
-export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false}){
+export function hairLocks(style){
+  switch(style){
+    case 2: return [-1,1].flatMap(s=>[
+      [s*.74,.28,-.38,.22,.22,.22],[s*.78,.03,-.42,.17,.20,.18],[s*.80,-.22,-.48,.115,.20,.13]
+    ]);
+    case 3: return [[0,.49,-.83,.35,.30,.33],[0,.66,-.75,.25,.21,.29]];
+    case 4: return [[0,.44,-.82,.24,.22,.26],[.08,.17,-1,.21,.31,.23],
+      [.13,-.17,-1.04,.16,.25,.17],[.15,-.42,-.99,.10,.19,.13]];
+    case 5: return [-1,1].flatMap(s=>[[s*.68,-.17,-.30,.205,.43,.29],[s*.56,-.42,-.51,.25,.24,.26]]);
+    case 6: return [-1,1].flatMap(s=>Array.from({length:5},(_,i)=>
+      [s*(.68+.032*Math.sin(i*2)),-i*.17+.15,-.53-i*.034,.217-i*.012,.27,.23-i*.01]));
+    default: return [];
+  }
+}
+const glassesRim=new T.TorusGeometry(1,.10,7,24);
+glassesRim.userData.reusable=true;
+export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false,glasses=false,features=0}){
   const g=new T.Group();g.scale.setScalar(r);parent.add(g);
   const cap=new T.Mesh(hairMesh(style),hair);g.add(cap);
   if(style===1){
@@ -128,27 +163,32 @@ export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='ne
       dot(g,hair,w*Math.sin(a),y+.03,z+d*Math.cos(a),.147,.136,.141);
     }
   }
-  if(style===2||style===3){
-    const signs=style===2?[-1,1]:[0];
-    for(const s of signs)for(let j=0;j<(s?3:2);j++){
-      dot(g,hair,s*(.69+.025*j),.32-j*.20,-(s?.39:.80)-j*.025,.20-j*.018,.22,.20-j*.015);
-    }
+  for(const [x,y,z,w,h,d] of hairLocks(style)){
+    const lock=dot(g,hair,x,y,z,w,h,d);
+    lock.rotation.z=x*.12;
   }
   const eyes=new T.Group();g.add(eyes);
   for(const s of [-1,1]){
     const X=s*.307,up=expression==='shocked'?.095:0;
-    const E=dot(eyes,white,X,.09,.779,.164,expression==='laughing'?.048:.081+up*.50,.066);
+    const E=dot(eyes,white,X,.09,.779,.148,expression==='laughing'?.041:.069+up*.50,.061);
     E.rotation.y=s*.27;
-    dot(eyes,iris[eyeColor%iris.length],X,.096,.829,.072,.069+up*.22,.036);
-    dot(eyes,pupil,X,.095,.858,.039,.047,.016);
-    dot(eyes,white,X-.020,.122,.869,.015,.016,.008);
+    dot(eyes,iris[eyeColor%iris.length],X,.096,.826,.062,.060+up*.22,.034);
+    dot(eyes,pupil,X,.095,.852,.036,.042,.014);
+    dot(eyes,white,X-.018,.116,.863,.010,.011,.008);
     const brow=dot(g,hair,s*.326,expression==='worried'?.27:.25+up,.798,.156,.034,.052);
     brow.rotation.z=s*(expression==='worried'?-.34:expression==='laughing'?.16:.08);
-    dot(g,skin,s*.80,-.02,-.008,.115,.158,.091);
-    dot(g,lips,s*.882,-.03,.012,.017,.075,.035);
+    dot(g,skin,s*.80,-.02,-.008,.11,.151,.090);
+    dot(g,skin,s*.876,-.055,.031,.035,.065,.039);
+    if(glasses){
+      const rim=new T.Mesh(glassesRim,hair);
+      rim.position.set(X,.09,.879);rim.scale.set(.196,.127,.15);
+      g.add(rim);
+    }
   }
-  dot(g,skin,0,-.05,.804,.073,.173,.074);
-  dot(g,skin,0,-.157,.88,.114,.082,.097);
+  if(glasses)dot(g,hair,0,.109,.888,.13,.016,.018);
+  const noseWidth=[.086,.105,.126][features%3];
+  dot(g,skin,0,-.05,.804,noseWidth*.69,.145,.069);
+  dot(g,skin,0,-.157,.874,noseWidth,.075,.089);
   for(const s of [-1,1])dot(g,lips,s*.065,-.196,.92,.026,.014,.020);
   const smile=expression==='laughing',sad=expression==='worried',shock=expression==='shocked';
   if(smile||shock){

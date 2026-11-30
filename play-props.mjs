@@ -28,7 +28,19 @@ const disc=new T.CircleGeometry(1,24);
 const triangle=new T.CylinderGeometry(1,1,1,3);
 const bubbleGlass=new T.MeshStandardMaterial({color:0xd7f7eb,transparent:true,opacity:.41,roughness:.25,
   depthWrite:false,metalness:.12});
+const droplets=new T.MeshStandardMaterial({color:0x91dce5,transparent:true,opacity:.89,roughness:.27,depthWrite:false});
 for(const geometry of [box,ball,tube,tapered,ring,disc,triangle])geometry.userData.reusable=true;
+
+export function waterDrops(points) {
+  const group=new T.Group();
+  for(const [x,y,z,r,stretch=1] of points){
+    const mesh=new T.Mesh(ball,droplets);
+    mesh.position.set(x,y,z);
+    mesh.scale.set(r,r*stretch,r);
+    group.add(mesh);
+  }
+  return group;
+}
 
 export function makeProp(kind,paint=coral,scale=1) {
   const group=new T.Group();
@@ -161,13 +173,19 @@ export function makeProp(kind,paint=coral,scale=1) {
       mesh(disc,water,0,.155,0,.097,.097,1).rotateX(-Math.PI/2);
       mesh(ring,cream,0,.155,0,.103,.066,.056);
       break;
-    case 'blaster':
+    case 'blaster': {
       block(mint,0,.098,-.014,.074,.070,.15);
       block(paint,0,.099,.085,.058,.051,.086);
       block(cream,0,.101,.131,.064,.053,.020);
       block(gold,0,.049,-.018,.045,.078,.059).rotateX(-.31);
       round(blue,0,.128,-.064,.042,.021,.059);
+      const spray=waterDrops([[0,0,.010,.005],[.003,.002,.031,.006],[-.004,-.004,.061,.007],
+        [.011,-.011,.092,.006],[-.008,-.017,.131,.007],[.015,-.024,.153,.005]]);
+      spray.position.set(0,.104,.142);
+      group.add(spray);
+      group.userData.foam=spray;
       break;
+    }
     case 'scooter':
       for(const z of [-.247,.26])wheel(0,.065,z,.055,.039);
       block(paint,0,.071,-.045,.109,.041,.488);
