@@ -2,6 +2,7 @@ import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 import {vehicles,testSource,testChart} from './vehicles.mjs';
+import {exterior,lampShapes,rearShapes} from './exterior.mjs';
 
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
@@ -26,7 +27,9 @@ const types = [
 const searchStep = .125;
 const probe = inch(29);
 const sizes = {};
-let parked = [], nextPerson, deck = [], seated = false, tally = false, driver = false;
+const eyeAdjustment={easy:-2.5,medium:0,hard:2.5};
+let baselineEye=0;
+let parked = [], nextPerson, deck = [], pose = 0, tally = false, driver = false;
 let azimuth = .66, altitude = .42, mode = '3d', stream, marks = [], session, hitSource, hit;
 let groundY = 0, calibration = 0;
 
@@ -67,6 +70,10 @@ const glass = material(0x36596e,{transparent:true,opacity:.62,depthWrite:false})
 const headlamp=material(0xe9f7ff);
 const tailLamp=material(0xeb3839);
 const alloy=material(0x9aa6ac);
+const brightTrim=material(0xc0c5c8,{metalness:.52,roughness:.28});
+const bumperTrim=material(0x283138);
+const goldBadge=material(0xc29b42,{metalness:.48});
+const plate=material(0xb3b7ad);
 const rubber = material(0x172027);
 const wedgeSurface=new T.MeshBasicMaterial({color:0xe8f46d,transparent:true,opacity:.20,depthWrite:false,side:T.DoubleSide});
 const wedgeEdge=new T.LineBasicMaterial({color:0xebfb8a,transparent:true,opacity:.51,depthWrite:false});
@@ -75,7 +82,6 @@ const skins=[0xf2bd98,0xd99b72,0xb97c57,0x976040,0x79462b,0x58331f].map(c=>mater
 const hairs=[0xa27442,0x5b3c23,0x372721,0x27201d,0x282222,0x1c1919].map(c=>material(c));
 const shirts=[0xff7965,0x6dbbde,0xe3ad4e,0x9f81d7,0x509b78,0xd871a2,0xd7e8dd].map(c=>material(c));
 const denim=material(0x395570),shoe=material(0xe4e3da),ink=material(0x28232a);
-const tetherGeometry=new T.CylinderGeometry(.003,.003,.065,6);
 const landing=new T.Mesh(new T.RingGeometry(.09,.108,30).rotateX(-Math.PI/2),
   new T.MeshBasicMaterial({color:0xd5fd69,side:T.DoubleSide}));
 landing.visible=false;
@@ -110,15 +116,33 @@ function hidden(point) {
     sightRay.intersectTriangle(a,b,c,false,intersection) !== null &&
     intersection.distanceToSquared(sightRay.origin) < distance*distance-1e-8);
 }
-function fullyHidden(x,z,piece) {
-  return [x-piece.radius,x+piece.radius].every(edge =>
-    [z-piece.radius,z+piece.radius].every(depth => hidden(v(edge,piece.height,depth))));
+
+function fits(target,piece) {
+  const {x,z,base}=target;
+  const height=base+piece.height;
+  return [-piece.radius,piece.radius].every(dx=>[-piece.depth,piece.depth].every(dz=>
+    inForwardStrip(x+dx,z+dz,0,height) && hidden(v(x+dx,height,z+dz))));
 }
-function hasSpace(x,z,piece) {
-  return z >= piece.radius && parked.every(p => Math.hypot(x-p.x,z-p.z) >= piece.radius+p.radius);
+function overlaps(a,b) {
+  return Math.abs(a.x-b.x)<a.radius+b.radius && Math.abs(a.z-b.z)<a.depth+b.depth;
 }
-function candidate(x,z,piece) {
-  return inForwardStrip(x,z,piece.radius,piece.height) && hasSpace(x,z,piece) && fullyHidden(x,z,piece);
+function targetAt(x,z,piece) {
+  const support=parked.filter(p=>Math.abs(p.x-x)<=p.radius && Math.abs(p.z-z)<=p.depth &&
+    p.pose===3 && !parked.some(child=>child.support===p)).sort((a,b)=>b.base-a.base)[0];
+  if(support && support.level<3 && (piece.pose===2 || (piece.pose===3 && support.level===1))) {
+    return {x:support.x,z:support.z,base:support.base+support.supportHeight,level:support.level+1,support};
+  }
+  return {x,z,base:0,level:1,support:null};
+}
+function free(target,piece,ignore) {
+  const lower=new Set();
+  for(let support=target.support;support;support=support.support) lower.add(support);
+  return parked.every(other=>other===ignore || lower.has(other) ||
+    target.base>=other.base+other.height-.001 || target.base+piece.height<=other.base+.001 ||
+    !overlaps({...piece,...target},other));
+}
+function candidate(target,piece,ignore) {
+  return fits(target,piece) && free(target,piece,ignore);
 }
 
 for (const name of Object.keys(presets)) $('preset').add(new Option(name,name));
@@ -135,6 +159,10 @@ for (const [key,label,min,max] of fields) {
       return;
     }
     sizes[key] = ft(input.valueAsNumber);
+    if(key==='eyeHeight') {
+      baselineEye=sizes.eyeHeight;
+      $('difficulty').value='medium';
+    }
     $('preset').value = 'custom';
     rebuild(true);
   });
@@ -148,7 +176,9 @@ function choose(name) {
     29+(hoodFront-29)*(cone+eyeSetback)/cone,
     29+(hoodRear-29)*(cone+eyeSetback)/(cone+hoodLength)
   ) : Math.max(hoodFront,hoodRear)+13;
-  const values=[hoodWidth,hoodFront,hoodRear,hoodLength,eyeHeight,eyeSetback,eyeOffset].map(value=>value/12);
+  baselineEye=inch(eyeHeight);
+  const adjustedEye=eyeHeight+eyeAdjustment[$('difficulty').value || 'medium'];
+  const values=[hoodWidth,hoodFront,hoodRear,hoodLength,adjustedEye,eyeSetback,eyeOffset].map(value=>value/12);
   showVehicleData();
   fields.forEach(([key],i) => {
     $(key).value = values[i].toFixed(3);
@@ -160,6 +190,16 @@ function choose(name) {
 $('preset').onchange = () => {
   if ($('preset').value === 'custom') $('fields').parentElement.open = true;
   else choose($('preset').value);
+};
+
+$('difficulty').onchange=()=>{
+  sizes.eyeHeight=baselineEye+inch(eyeAdjustment[$('difficulty').value]);
+  $('eyeHeight').value=(sizes.eyeHeight/.3048).toFixed(3);
+  rebuild(false);
+  setView();
+  refresh();
+  aim(hovered);
+  say('Driver eye height updated. The wedge and hidden count reflect the new sightline.');
 };
 
 function sections(stations, mat, recordHood = false) {
@@ -194,8 +234,90 @@ function sections(stations, mat, recordHood = false) {
   return mesh;
 }
 
+
+function fascia(points,w,h,z,mat,sign=1,yOffset=0) {
+  const outline=new T.Shape();
+  points.forEach(([x,y],i)=>outline[i?'lineTo':'moveTo'](sign*w*x,yOffset+h*y));
+  outline.closePath();
+  const mesh=new T.Mesh(new T.ShapeGeometry(outline),mat);
+  mesh.position.z=z;
+  model.add(mesh);
+}
+function nose(style,w,h,sill) {
+  const kind=style.grille;
+  const chrome=brightTrim;
+  const depth=.021;
+  const taper=kind==='camry'||kind==='cascade';
+  const large=['shield','ford','gmc','chevrolet'].includes(kind);
+  const high=large?.92:.89;
+  const low=large?.55:taper?.38:.67;
+  const upper=large?.298:taper?.284:.285;
+  const lower=taper?.226:kind==='shield'?.231:upper*.90;
+  if(kind==='slots') {
+    for(let i=-3;i<=3;i++) {
+      box(model,w*.063,h*.17,.021,i*w*.075,h*.841,.015,chrome);
+      box(model,w*.043,h*.143,.022,i*w*.075,h*.841,.030,rubber);
+    }
+  } else {
+    const grille=[[-upper,high],[upper,high],[upper*1.02,high-.05],[lower,low],
+      [0,kind==='shield'?low-.029:low],[-lower,low],[-upper*1.02,high-.05]];
+    fascia(grille,w,h,depth,chrome);
+    fascia(grille.map(([x,y])=>[x*.946,(high+low)/2+(y-(high+low)/2)*.88]),w,h,depth+.005,rubber);
+    const barCount={chevrolet:2,shield:4,ford:2,mesh:2,gmc:3,honda:2,camry:2,hex:3,cascade:4}[kind];
+    for(let i=1;i<=barCount;i++) {
+      const section=i/(barCount+1);
+      const width=(lower+(upper-lower)*section)*1.83*w;
+      box(model,width,kind==='ford'?.057:kind==='honda'?.035:.016,.012,0,
+        h*(low+(high-low)*section),depth+.013,chrome);
+    }
+    const badge=new T.Mesh(new T.SphereGeometry(1,12,8),kind==='chevrolet'?goldBadge:chrome);
+    badge.scale.set(w*(kind==='chevrolet'?.045:.035),h*.025,.012);
+    badge.position.set(0,h*(low+(high-low)*.56),depth+.032);
+    model.add(badge);
+  }
+  const intake=[[-.34,.46],[.34,.46],[.30,.36],[-.30,.36]];
+  fascia(intake,w,Math.max(.13,h-sill),depth-.004,rubber,1,sill*.77);
+  box(model,w*.83,.053,.062,0,sill+.032,.020,bumperTrim);
+  for(const side of [-1,1]) {
+    if(style.lamps==='round') {
+      const rim=new T.Mesh(new T.CylinderGeometry(.083,.083,.025,32).rotateX(Math.PI/2),chrome);
+      const lens=new T.Mesh(new T.CylinderGeometry(.064,.064,.031,32).rotateX(Math.PI/2),headlamp);
+      rim.position.set(side*w*.374,h*.851,.016);
+      lens.position.copy(rim.position);
+      lens.position.z+=.011;
+      model.add(rim,lens);
+    } else {
+      const points=lampShapes[style.lamps];
+      fascia(points.map(([x,y])=>[x*.985,y*.989]),w,h,depth-.003,rubber,side);
+      fascia(points,w,h,depth+.014,headlamp,side);
+    }
+    const fog=style.lamps==='vertical'?.011:.026;
+    box(model,w*.055,fog,.017,side*w*.343,sill+(h-sill)*.32,.033,headlamp);
+  }
+}
+function rear(style,w,tail,belt,roof,length,sill) {
+  const tall=['blade','pillar'].includes(style.tail);
+  const rearHeight=tall?roof:tail;
+  for(const side of [-1,1]) {
+    const points=rearShapes[style.tail];
+    fascia(points,w,rearHeight,-length-.014,rubber,side);
+    const mid=points.reduce((sum,[x])=>sum+x,0)/points.length;
+    fascia(points.map(([x,y])=>[mid+(x-mid)*.87,y*.987]),w,rearHeight,-length-.021,tailLamp,side);
+    if(style.tail==='cross') {
+      for(const tilt of [-.60,.60]) box(model,.014,tail*.13,.025,side*w*.39,tail*.727,-length-.028,headlamp).rotation.z=tilt;
+    }
+    box(model,w*.10,.023,.024,side*w*.34,sill+.112,-length-.032,tailLamp);
+  }
+  box(model,w*.86,.069,.081,0,sill+.047,-length-.02,bumperTrim);
+  box(model,.27,.123,.022,0,Math.min(tail*.72,belt-.13),-length-.029,rubber);
+  box(model,.22,.085,.016,0,Math.min(tail*.72,belt-.13),-length-.044,plate);
+}
+
 function buildVehicle() {
   const {width:w,hood:h,hoodRear:r,length:l}=sizes;
+  const style=exterior[profile.name];
+  const [windshield,backlight,roofWidth]=style.roof;
+  brightTrim.color.set(style.chrome);
   const bodyWidth=inch(profile.width);
   const length=Math.max(inch(profile.length),l+.85);
   const pickup=profile.body==='pickup';
@@ -221,33 +343,27 @@ function buildVehicle() {
     sections([[l,bodyWidth,sill,belt],[length*.88,bodyWidth,sill,tailTop],
       [length,bodyWidth*.92,sill,tailTop-.025]],paint);
   }
-  const roofStart=cabinStart+Math.min((cabinEnd-cabinStart)*.32,profile.body==='van'?.52:.68);
-  const roofEnd=Math.max(roofStart+.08,cabinEnd-(cabinEnd-cabinStart)*profile.rearSlope);
+  const roofStart=cabinStart+(cabinEnd-cabinStart)*windshield;
+  const roofEnd=Math.max(roofStart+.08,cabinStart+(cabinEnd-cabinStart)*backlight);
   sections([[cabinStart+.002,bodyWidth*.88,belt,belt+.045],
-    [roofStart,bodyWidth*.77,belt,bodyHeight-.055],
-    [roofEnd,bodyWidth*.77,belt,bodyHeight-.055],
+    [roofStart,bodyWidth*.86*roofWidth,belt,bodyHeight-.055],
+    [roofEnd,bodyWidth*.86*roofWidth,belt,bodyHeight-.055],
     [cabinEnd,bodyWidth*.86,belt,belt+.045]],glass);
-  sections([[roofStart,bodyWidth*.76,bodyHeight-.065,bodyHeight],
-    [roofEnd,bodyWidth*.76,bodyHeight-.065,bodyHeight]],paint);
-  const renegade = profile.name.includes('Renegade');
-  const escalade = profile.name.includes('Escalade');
-  if(renegade) {
-    for(let i=-3;i<=3;i++) box(model,hoodWidth*.057,h*.16,.016,i*hoodWidth*.076,h*.84,.008,rubber);
-  } else {
-    box(model,hoodWidth*(escalade?.59:.53),h*(pickup?.29:.20),.016,0,h*.75,.008,rubber);
-    const bars=pickup || escalade ? 3 : 1;
-    for(let i=0;i<bars;i++) box(model,hoodWidth*.49,.013,.014,0,h*.70+i*.047,.023,alloy);
-  }
-  box(model,hoodWidth*.84,.08,.02,0,sill+.035,.01,rubber);
+  sections([[roofStart,bodyWidth*.85*roofWidth,bodyHeight-.065,bodyHeight],
+    [roofEnd,bodyWidth*.85*roofWidth,bodyHeight-.065,bodyHeight]],paint);
+  nose(style,hoodWidth,h,sill);
+  rear(style,bodyWidth,tailTop,belt,bodyHeight,length,sill);
   for(const sign of [-1,1]) {
-    if(renegade) {
-      const lamp=new T.Mesh(new T.CylinderGeometry(.072,.072,.017,22).rotateX(Math.PI/2),headlamp);
-      lamp.position.set(sign*hoodWidth*.369,h*.86,.009);
-      model.add(lamp);
-    } else {
-      box(model,hoodWidth*(escalade?.075:.16),escalade?.23:.067,.017,sign*hoodWidth*.36,h*.85,.009,headlamp);
+    if(style.rails) {
+      const railLength=(roofEnd-roofStart)*.88;
+      box(model,.042,.027,railLength,sign*bodyWidth*.346,bodyHeight-.008,-(roofStart+roofEnd)/2,bumperTrim);
     }
-    box(model,.18,.10,.09,sign*bodyWidth*.395,tailTop-.09,-length+.04,tailLamp);
+    const shoulderDepth=Math.max(.16,length-l-.20);
+    box(model,.018,.027,shoulderDepth,sign*(bodyWidth*.474),belt*style.shoulder,-l-shoulderDepth/2,brightTrim);
+    if(profile.body==='van') {
+      box(model,.021,.024,.68,sign*bodyWidth*.486,belt-.12,-l-1.42,bumperTrim);
+      box(model,.023,.032,.34,sign*bodyWidth*.479,belt-.21,-l-1.03,brightTrim).rotation.x=.22;
+    }
     box(model,.15,.104,.19,sign*bodyWidth*.507,belt+.08,-cabinStart-.19,paint);
     const width=diameter*.34;
     for(const axle of [profile.frontAxle,profile.frontAxle+profile.wheelbase]) {
@@ -386,13 +502,118 @@ function rebuild(reset, realign = true) {
   if (mode === 'camera' && marks.length === 2) alignCamera();
   if (mode === 'xr' && session && reset && realign) restartAlignment();
 }
-function current() {
-  return child(nextPerson, seated);
+
+const poses=['standing','bending','sitting','lying down'];
+// Angles are measured from vertical, with positive z pointing toward the toy.
+const jointAngles=[
+  {back:0,thigh:178,shin:182,upper:173,fore:168},
+  {back:72,thigh:166,shin:190,upper:153,fore:133},
+  {back:7,thigh:86,shin:161,upper:159,fore:102},
+  {back:90,thigh:270,shin:268,upper:125,fore:66}
+];
+function child(person,pose) {
+  const {name,standing,width}=types[person.type];
+  const tall=ft(standing), w=ft(width);
+  const config=jointAngles[pose];
+  const components=[];
+  const extend=(a,length,angle)=>{
+    const rad=angle*Math.PI/180;
+    return v(a.x,a.y+Math.cos(rad)*length,a.z+Math.sin(rad)*length);
+  };
+  function orb(material,point,x,y,z) {
+    components.push({material,point,half:v(x,y,z)});
+  }
+  function limb(material,a,b,rx,rz) {
+    const length=b.clone().sub(a).length();
+    const half=v(rx,length/2+.013,rz);
+    const direction=b.clone().sub(a).normalize();
+    components.push({material,point:a.clone().lerp(b,.5),half,direction});
+  }
+  const skin=skins[person.palette], hair=hairs[person.palette], shirt=shirts[person.shirt];
+  const pants=person.shorts?shirt:denim;
+  const hip=v();
+  const shoulder=extend(hip,tall*.276,config.back);
+  const headRadius=tall*(person.type<2?.113:.093);
+  const neck=extend(shoulder,tall*.047,config.back);
+  const head=extend(neck,headRadius*.75,pose===1?43:pose===3?61:0);
+  const feet=[];
+  limb(shirt,hip,shoulder,w*.36,w*.235);
+  orb(pants,hip,w*.285,tall*.051,w*.20);
+  limb(skin,shoulder,head,headRadius*.34,headRadius*.36);
+  orb(skin,head,headRadius*.83,headRadius,headRadius*.83);
+  orb(hair,v(0,head.y+headRadius*.51,head.z-headRadius*.14),headRadius*.88,headRadius*.54,headRadius*.85);
+  if(person.hairStyle===3) orb(hair,v(0,head.y+headRadius*.71,head.z-headRadius*.55),headRadius*.42,headRadius*.36,headRadius*.45);
+  const wristZ=[];
+  for(const side of [-1,1]) {
+    const thigh=v(side*w*.145,hip.y,hip.z);
+    const knee=extend(thigh,tall*.208,config.thigh);
+    const ankle=extend(knee,tall*.206,config.shin);
+    limb(pants,thigh,knee,w*.132,w*.142);
+    limb(person.shorts?skin:denim,knee,ankle,w*.098,w*.098);
+    feet.push(v(ankle.x,ankle.y-tall*.023,ankle.z+(pose===3?-.031:tall*.035)));
+    const socket=v(side*w*.31,shoulder.y,shoulder.z);
+    const elbow=extend(socket,tall*.151,config.upper);
+    const wrist=extend(elbow,tall*.137,config.fore);
+    limb(shirt,socket,socket.clone().lerp(elbow,.44),w*.118,w*.12);
+    limb(skin,socket.clone().lerp(elbow,.43),elbow,w*.086,w*.086);
+    limb(skin,elbow,wrist,w*.079,w*.078);
+    orb(skin,wrist,w*.078,tall*.024,w*.078);
+    wristZ.push(wrist.z);
+    orb(skin,v(side*headRadius*.82,head.y,head.z),headRadius*.16,headRadius*.23,headRadius*.15);
+    orb(ink,v(side*headRadius*.31,head.y+headRadius*.06,head.z+headRadius*.77),headRadius*.082,headRadius*.093,headRadius*.036);
+    if(person.hairStyle===1 || person.hairStyle===2) {
+      orb(hair,v(side*headRadius*.77,head.y+headRadius*.14,head.z-headRadius*.27),
+        headRadius*.22,headRadius*(person.hairStyle===1?.64:.28),headRadius*.51);
+    }
+  }
+  for(const foot of feet) orb(shoe,foot,w*.118,tall*.031,tall*.068);
+  function extent(part,axis) {
+    const along=part.direction?.[axis]??(axis==='y'?1:0);
+    const across=axis==='z'?part.half.z:part.half.x;
+    const radial=axis==='y'?Math.max(part.half.x,part.half.z):across;
+    return part.direction
+      ? Math.hypot(along*part.half.y,Math.sqrt(Math.max(0,1-along*along))*radial)
+      : part.half[axis];
+  }
+  const bottom=Math.min(...components.map(part=>part.point.y-extent(part,'y')));
+  const top=Math.max(...components.map(part=>part.point.y+extent(part,'y')));
+  const near=Math.min(...components.map(part=>part.point.z-extent(part,'z')));
+  const far=Math.max(...components.map(part=>part.point.z+extent(part,'z')));
+  const scale=pose===0?tall/(top-bottom):child(person,0).scale;
+  return {...person,name,pose,height:(top-bottom)*scale,depth:(far-near)*scale/2,
+    radius:Math.max(...components.map(part=>Math.abs(part.point.x)+part.half.x))*scale,
+    supportHeight:(shoulder.y+w*.235-bottom)*scale,head,headRadius,components,bottom,
+    center:(near+far)/2,scale,toyZ:(Math.max(...wristZ)+far)/2};
 }
-function child(person, seated) {
-  const {name,standing,sitting,width}=types[person.type];
-  return {...person,name,seated,standing:ft(standing),height:ft(seated?sitting:standing),
-    radius:ft(width*1.14)/2,bodyWidth:ft(width)};
+function makeKid(piece,expression='neutral') {
+  const group=new T.Group();
+  const rig=new T.Group();
+  rig.position.set(0,-piece.bottom*piece.scale,-piece.center*piece.scale);
+  rig.scale.setScalar(piece.scale);
+  group.add(rig);
+  for(const {material,point,half,direction} of piece.components) {
+    const mesh=roundedPart(rig,material,point.x,point.y,point.z,half.x*2,half.y*2,half.z*2);
+    if(direction) mesh.quaternion.setFromUnitVectors(v(0,1,0),direction);
+  }
+  const {head,headRadius:r}=piece;
+  for(let i=-2;i<=2;i++) {
+    const offset=expression==='laughing'?.035*i*i:expression==='worried'?-.023*i*i:0;
+    roundedPart(rig,ink,i*r*.132,head.y-r*.37+offset*r,head.z+r*(.80-.025*Math.abs(i)),
+      r*.18,r*(expression==='laughing'?.17:.066),r*.083);
+  }
+  if(piece.pose===3) {
+    const toy=shirts[(piece.shirt+2)%shirts.length];
+    roundedPart(rig,toy,0,piece.bottom+.036,piece.toyZ,.10,.052,.114);
+    for(const side of [-1,1]) roundedPart(rig,ink,side*.045,piece.bottom+.018,piece.toyZ,.023,.037,.107);
+  }
+  return group;
+}
+let previewPiece;
+function current() {
+  if(previewPiece?.owner!==nextPerson || previewPiece.pose!==pose) {
+    previewPiece={...child(nextPerson,pose),owner:nextPerson};
+  }
+  return previewPiece;
 }
 function refill() {
   if(!deck.length) {
@@ -414,128 +635,85 @@ function roundedPart(group,mat,x,y,z,w,h,d) {
   group.add(mesh);
   return mesh;
 }
-function makeKid(piece,hanging=false) {
-  const group=new T.Group();
-  const body=new T.Group();
-  group.add(body);
-  const skin=skins[piece.palette];
-  const hair=hairs[piece.palette];
-  const shirt=shirts[piece.shirt];
-  const pants=piece.shorts?shirt:denim;
-  const h=piece.height;
-  const w=piece.bodyWidth;
-  const head=h*(piece.seated?.34:.24);
-  const headY=h-head*.5;
-  const hip=piece.seated ? h*.24 : h*.46;
-  const shoulder=headY-head*.56;
-  const torso=shoulder-hip;
-  roundedPart(body,shirt,0,hip+torso*.47,0,w*.69,torso*1.34,w*.48);
-  roundedPart(body,pants,0,hip,0,w*.6,h*.13,w*.47);
-  roundedPart(body,skin,0,headY-.44*head,0,head*.31,head*.30,head*.31);
-  roundedPart(body,skin,0,headY,0,head*.81,head*.93,head*.79);
-  roundedPart(body,hair,0,headY+head*.25,-head*.085,head*.85,head*.5,head*.79);
-  for(const side of [-1,1]) {
-    roundedPart(body,skin,side*head*.374,headY-.045*head,0,head*.18,head*.23,head*.16);
-    roundedPart(body,ink,side*head*.153,headY,head*.353,head*.06,head*.071,head*.037);
-    if(piece.hairStyle===1) {
-      roundedPart(body,hair,side*head*.36,headY+head*.06,-head*.13,head*.23,head*.54,head*.61);
-    }
-    if(piece.hairStyle===2) {
-      roundedPart(body,hair,side*head*.39,headY+head*.24,-head*.21,head*.36,head*.35,head*.34);
-    }
-  }
-  if(piece.hairStyle===3) roundedPart(body,hair,0,headY+.35*head,-head*.28,head*.52,head*.3,head*.5);
-  roundedPart(body,skin,0,headY-.089*head,head*.374,head*.122,head*.106,head*.133);
-  const arms=[],legs=[];
-  for(const side of [-1,1]) {
-    const arm=new T.Group();
-    arm.position.set(side*w*.30,shoulder,0);
-    arm.rotation.z=side*.10;
-    body.add(arm);
-    const armLength=piece.standing*.28;
-    roundedPart(arm,shirt,0,-armLength*.16,0,w*.23,armLength*.40,w*.23);
-    roundedPart(arm,skin,0,-armLength*.54,0,w*.17,armLength*.61,w*.17);
-    roundedPart(arm,skin,0,-armLength*.83,0,w*.18,armLength*.23,w*.18);
-    arms.push(arm);
-    const leg=new T.Group();
-    leg.position.set(side*w*.15,hip,0);
-    body.add(leg);
-    if(piece.seated) {
-      const reach=piece.radius;
-      roundedPart(leg,pants,0,-h*.08,reach*.21,w*.27,h*.21,reach*.78);
-      roundedPart(leg,piece.shorts?skin:pants,side*w*.09,-h*.15,reach*.49,w*.21,h*.16,reach*.61);
-      roundedPart(leg,shoe,side*w*.10,-hip+h*.06,reach*.72,w*.24,h*.12,reach*.45);
-    } else {
-      roundedPart(leg,pants,0,-hip*.30,0,w*.28,hip*.65,w*.31);
-      roundedPart(leg,piece.shorts?skin:pants,0,-hip*.67,0,w*.21,hip*.56,w*.22);
-      roundedPart(leg,shoe,0,-hip+h*.036,w*.082,w*.25,h*.072,w*.39);
-    }
-    legs.push(leg);
-  }
-  if(hanging) {
-    body.position.y=-h-.06;
-    const tether=new T.Mesh(tetherGeometry,ink);
-    tether.position.y=-.03;
-    group.add(tether);
-    group.userData.rig={body,arms,legs};
-  }
-  return group;
-}
-function drawKid(piece,x,z,previous) {
-  const group=makeKid(piece);
-  group.position.set(x,0,z);
-  if(previous) {
-    group.rotation.y=previous.group.rotation.y;
-    kids.remove(previous.group);
-  } else group.rotation.y=Math.random()*.65-.325;
+function drawKid(piece,target,previous) {
+  const group=makeKid(piece,target.support?'laughing':'neutral');
+  group.position.set(target.x,target.base,target.z);
+  if(previous) kids.remove(previous.group);
   kids.add(group);
-  return {...piece,x,z,group};
+  const {x,z,base,level,support}=target;
+  return {...piece,x,z,base,level,support,group};
 }
-function animateCarry(time) {
-  if(!carry.visible) return;
-  const rig=carry.children[0]?.userData.rig;
-  if(!rig) return;
-  const seconds=time*.001;
-  carry.rotation.z=Math.sin(seconds*4.7)*.15;
-  carry.rotation.x=Math.cos(seconds*4.1)*.10;
-  rig.body.rotation.y=Math.sin(seconds*3.4)*.33;
-  rig.arms.forEach((arm,i)=>{
-    arm.rotation.z=(i===0?-1:1)*(.95+Math.sin(seconds*(i===0?8:9))*.63);
-    arm.rotation.x=Math.cos(seconds*8.4+i)*.49;
-  });
-  rig.legs.forEach((leg,i)=>{
-    leg.rotation.x=Math.sin(seconds*8+i*Math.PI)*.35;
-    leg.rotation.z=(i===0?-1:1)*.11;
-  });
+function markSupport(piece) {
+  kids.remove(piece.group);
+  piece.group=makeKid(piece,'worried');
+  piece.group.position.set(piece.x,piece.base,piece.z);
+  kids.add(piece.group);
 }
+const ghostMaterials=new Map();
+let hovered=null;
 function refreshCarry() {
   carry.clear();
-  carry.add(makeKid(child(nextPerson,false),true));
+  const preview=makeKid(current());
+  preview.traverse(mesh=>{
+    if(!mesh.material) return;
+    if(!ghostMaterials.has(mesh.material)) {
+      const mat=mesh.material.clone();
+      Object.assign(mat,{transparent:true,opacity:.42,depthWrite:false});
+      ghostMaterials.set(mesh.material,mat);
+    }
+    mesh.material=ghostMaterials.get(mesh.material);
+    mesh.renderOrder=6;
+  });
+  carry.add(preview);
 }
-function standingGround(x,y) {
+function groundPoint(x,y) {
   pointerRay(x,y);
-  const top=current().standing+.26;
-  carryPlane.constant=-(root.position.y+top*root.scale.y);
-  const grip=ray.ray.intersectPlane(carryPlane,v());
-  if(!grip) return null;
-  root.worldToLocal(grip);
-  return Math.abs(grip.x)<7 && grip.z>=-.35 && grip.z<=displayDepth+1 ? grip : null;
+  carryPlane.constant=-root.position.y;
+  const point=ray.ray.intersectPlane(carryPlane,v());
+  if(!point) return null;
+  root.worldToLocal(point);
+  return Math.abs(point.x)<7 && point.z>=-.35 && point.z<=displayDepth+1 ? point : null;
 }
-function aim(grip) {
-  carry.visible=Boolean(grip && !tally && !driver && root.visible);
+function pointerAim(x,y) {
+  const point=groundPoint(x,y);
+  const childUnderPointer=pickedKid();
+  if(childUnderPointer && targetAt(childUnderPointer.x,childUnderPointer.z,current()).support) {
+    return v(childUnderPointer.x,0,childUnderPointer.z);
+  }
+  return point;
+}
+function aim(point) {
+  hovered=point;
+  carry.visible=Boolean(point && !tally && !driver && root.visible);
   landing.visible=carry.visible;
   if(!carry.visible) return;
-  carry.position.copy(grip);
-  landing.position.set(grip.x,.017,grip.z);
-  landing.material.color.set(candidate(grip.x,grip.z,current())?0xd5fd69:0xff967f);
+  const piece=current();
+  const target=targetAt(point.x,point.z,piece);
+  carry.position.set(target.x,target.base,target.z);
+  landing.position.set(target.x,.017,target.z);
+  landing.material.color.set(candidate(target,piece)?0xd5fd69:0xff967f);
+}
+function cyclePose() {
+  if(tally) return;
+  pose=(pose+1)%poses.length;
+  refreshCarry();
+  aim(hovered);
+  refresh();
 }
 function toggleKid(piece) {
   if(tally) return;
-  const replacement=child(piece,!piece.seated);
-  parked[parked.indexOf(piece)]=drawKid(replacement,piece.x,piece.z,piece);
-  const isHidden=fullyHidden(piece.x,piece.z,replacement);
-  say(piece.name+(replacement.seated?' is sitting':' is standing')+
-    (isHidden?' and is hidden.':' and is visible from the driver’s seat.'));
+  if(piece.support || parked.some(other=>other.support===piece)) {
+    say('This child is holding their pose for the stack.');
+    return;
+  }
+  const next=child(piece,(piece.pose+1)%poses.length);
+  if(!free(piece,next,piece) || piece.z<next.depth || Math.abs(piece.x)+next.radius>sizes.width/2) {
+    say('This child needs more room to change pose.');
+    return;
+  }
+  const replacement=drawKid(next,piece,piece);
+  parked[parked.indexOf(piece)]=replacement;
+  say(replacement.name+' · '+poses[replacement.pose]+(fits(replacement,replacement)?' · hidden':' · visible'));
   refresh();
 }
 function pickedKid() {
@@ -546,13 +724,20 @@ function pickedKid() {
 
 function nearestSpace() {
   const piece=current();
-  for(let z=piece.radius;z<displayDepth;z+=searchStep) {
-    for(let x=-3;x<=3;x+=searchStep) if(candidate(x,z,piece)) return {x,z};
+  for(const floorPiece of parked) {
+    const stack=targetAt(floorPiece.x,floorPiece.z,piece);
+    if(stack.support && candidate(stack,piece)) return stack;
+  }
+  for(let z=piece.depth;z<displayDepth;z+=searchStep) {
+    for(let x=-3;x<=3;x+=searchStep) {
+      const target=targetAt(x,z,piece);
+      if(candidate(target,piece)) return target;
+    }
   }
   return null;
 }
 function hiddenKids() {
-  return parked.filter(piece=>fullyHidden(piece.x,piece.z,piece));
+  return parked.filter(piece=>fits(piece,piece));
 }
 function say(message) {
   $('status').textContent = message;
@@ -562,7 +747,7 @@ function refresh() {
   const piece=current();
   const count=hiddenKids().length;
   for(const id of ['score','xrScore']) $(id).value=count;
-  for(const id of ['next','xrNext']) $(id).textContent=piece.name+' · '+(seated?'sitting':'standing');
+  for(const id of ['next','xrNext']) $(id).textContent=piece.name+' · '+poses[pose];
   const unplaced=mode!=='3d' && marks.length<2;
   for(const button of document.querySelectorAll('[data-pack]')) button.disabled=unplaced || tally || driver;
   for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally;
@@ -577,34 +762,34 @@ function resetGame() {
   deck=[];
   nextPerson={...refill(),type:0};
   deck=deck.filter(type=>type!==0);
-  seated=false;
+  pose=0;
   tally=false;
   refreshCarry();
   aim(null);
   refresh();
-  if(mode==='3d') say('Move to carry. Click or lift to place. Click a placed child to change posture.');
+  if(mode==='3d') say('Aim the ghost, then click or tap to place. Press R or right-click to change pose.');
   else if(marks.length===2) say('Place the next child inside the wedge.');
 }
 function advance() {
   nextPerson=refill();
   refreshCarry();
   refresh();
+  aim(hovered);
 }
 function place(x,z) {
   if(tally || driver || (mode!=='3d' && marks.length<2)) return;
   const piece=current();
-  if(!candidate(x,z,piece)) {
-    say(inForwardStrip(x,z,piece.radius) && hasSpace(x,z,piece)
-      ? 'The driver can see this child here. Try closer to the hood or choose sitting.'
-      : 'Choose a clear spot within the forward strip.');
+  const target=targetAt(x,z,piece);
+  if(!candidate(target,piece)) {
+    say(free(target,piece)?'This pose is visible here. Try a lower pose or move closer.':'Choose an open spot or aim a sitting or lying child over a lying child.');
     return;
   }
-  const placed=drawKid(piece,x,z);
-  placed.group.position.y=.19;
-  placed.dropAt=null;
+  const placed=drawKid(piece,target);
   parked.push(placed);
+  if(target.support) markSupport(target.support);
   advance();
-  say('Hidden. Click a placed child to sit or stand.');
+  say(target.level===3?'Triple stack. All three are hidden.':target.level===2?
+    'Two hidden in one spot. Try two lying down with a sitter on top.':'Hidden. Click a placed child to change pose.');
 }
 function finish() {
   if(!parked.length || tally) return;
@@ -615,10 +800,11 @@ function finish() {
   say('All '+parked.length+' were right in front of the hood.');
   refresh();
 }
-for(const button of document.querySelectorAll('[data-stance]')) button.onclick=()=>{
-  seated=!seated;
-  refresh();
-};
+for(const button of document.querySelectorAll('[data-stance]')) button.onclick=cyclePose;
+window.addEventListener('keydown',event=>{
+  if(!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='r' &&
+    !event.target.closest('input, select, textarea, [contenteditable]')) cyclePose();
+});
 for(const button of document.querySelectorAll('[data-skip]')) button.onclick=()=>{
   advance();
   say('Next child ready.');
@@ -628,7 +814,7 @@ for(const button of document.querySelectorAll('[data-reset]')) button.onclick=re
 document.querySelector('[data-pack]').onclick=()=>{
   const target=nearestSpace();
   if(target) place(target.x,target.z);
-  else say('This child has no open space in that posture. Try sitting or choose the next child.');
+  else say('This child has no open space in that posture. Try a lower pose or choose the next child.');
 };
 
 function setView() {
@@ -657,14 +843,18 @@ function pointerRay(x,y) {
 }
 let drag;
 const canvas=renderer.domElement;
-canvas.oncontextmenu=e=>e.preventDefault();
+canvas.oncontextmenu=e=>{
+  e.preventDefault();
+  cyclePose();
+  aim(pointerAim(e.clientX,e.clientY));
+};
 canvas.onpointerdown=e=>{
-  if(!e.isPrimary) return;
+  if(!e.isPrimary || e.button!==0) return;
   pointerRay(e.clientX,e.clientY);
   const piece=marks.length===2 || mode==='3d' ? pickedKid() : null;
-  const grip=standingGround(e.clientX,e.clientY);
+  const grip=groundPoint(e.clientX,e.clientY);
   drag={x:e.clientX,y:e.clientY,id:e.pointerId,azimuth,altitude,piece,
-    orbit:mode==='3d' && !driver && (e.button===2 || e.shiftKey ||
+    orbit:mode==='3d' && !driver && (e.shiftKey ||
       (!piece && (!grip || !inForwardStrip(grip.x,grip.z))))};
   canvas.setPointerCapture(e.pointerId);
   if(!drag.orbit && !piece) aim(grip);
@@ -676,7 +866,7 @@ canvas.onpointermove=e=>{
     azimuth=drag.azimuth-(e.clientX-drag.x)*.009;
     altitude=T.MathUtils.clamp(drag.altitude+(e.clientY-drag.y)*.008,.14,1.48);
     setView();
-  } else aim(standingGround(e.clientX,e.clientY));
+  } else aim(pointerAim(e.clientX,e.clientY));
 };
 canvas.onpointerup=e=>{
   if(!drag || e.pointerId!==drag.id) return;
@@ -686,12 +876,14 @@ canvas.onpointerup=e=>{
   if(mode==='camera' && marks.length<2) {
     if(tap) markCamera(e.clientX,e.clientY);
   } else if(tap && gesture.piece && !gesture.orbit) {
-    toggleKid(gesture.piece);
+    const support=gesture.piece;
+    if(targetAt(support.x,support.z,current()).support) place(support.x,support.z);
+    else toggleKid(support);
   } else if(!gesture.orbit && !driver && !gesture.piece) {
-    const grip=standingGround(e.clientX,e.clientY);
+    const grip=groundPoint(e.clientX,e.clientY);
     if(grip) place(grip.x,grip.z);
   }
-  aim(e.pointerType==='mouse'?standingGround(e.clientX,e.clientY):null);
+  aim(e.pointerType==='mouse'?pointerAim(e.clientX,e.clientY):null);
 };
 canvas.onpointercancel=()=>{drag=null;aim(null);};
 canvas.onpointerleave=()=>{if(!drag) aim(null);};
@@ -732,7 +924,7 @@ function setMode(next) {
     marks = [];
     setView();
     refresh();
-    say('Move to carry. Click or lift to place. Drag outside the wedge to orbit.');
+    say('Aim the ghost to place. R or right-click changes pose. Drag outside the wedge to orbit.');
   } else restartAlignment();
 }
 function stopCamera() {
@@ -934,8 +1126,10 @@ $('xrTap').onclick = () => {
   const headset=renderer.xr.getCamera().getWorldPosition(v());
   ray.set(headset,hit.clone().sub(headset).normalize());
   const piece=pickedKid();
-  if(piece) toggleKid(piece);
-  else {
+  if(piece) {
+    if(targetAt(piece.x,piece.z,current()).support) place(piece.x,piece.z);
+    else toggleKid(piece);
+  } else {
     const point=root.worldToLocal(hit.clone());
     place(point.x,point.z);
   }
@@ -961,16 +1155,14 @@ renderer.setAnimationLoop((time,frame) => {
     if(hit) reticle.position.copy(hit);
     if(marks.length===2) {
       const point=hit && Math.abs(hit.y-groundY)<.18 ? root.worldToLocal(hit.clone()) : null;
-      if(point) point.y=current().standing+.26;
+      if(point) {
+        const headset=renderer.xr.getCamera().getWorldPosition(v());
+        ray.set(headset,hit.clone().sub(headset).normalize());
+        const support=pickedKid();
+        if(support && targetAt(support.x,support.z,current()).support) point.set(support.x,0,support.z);
+      }
       aim(point && point.z>=-.35 && point.z<=displayDepth+1 ? point : null);
     }
-  }
-  animateCarry(time);
-  for(const piece of parked) {
-    if(piece.group.position.y<=0) continue;
-    piece.dropAt ??= time;
-    const progress=Math.min(1,(time-piece.dropAt)/205);
-    piece.group.position.y=.19*(1-progress*progress);
   }
   renderer.render(scene,camera);
 });

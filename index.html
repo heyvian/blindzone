@@ -19,15 +19,17 @@
 <button id="placement" class="primary" hidden></button>
 </div>
 <div class="dock">
-<p id="status" role="status">Move to carry. Click or lift to place. Click a placed child to change posture.</p>
-<div class="row"><strong id="next"></strong><button data-stance>Switch posture</button><button data-skip>Next child</button><button data-pack>Place in open space</button></div>
+<p id="status" role="status">Aim the ghost and click or tap to place. R or right-click changes pose.</p>
+<div class="row"><strong id="next"></strong><button data-stance>Change pose</button><button data-skip>Next child</button><button data-pack>Place in open space</button></div>
 <div class="row"><button id="driver" aria-pressed="false">Driver’s view</button><button data-finish>Show tally</button><button data-reset>Reset</button></div>
-<p id="tally" hidden></p>
+<small>For a triple stack, place two lying children in the same spot, then a sitting child on top. Try close to the hood.</small><p id="tally" hidden></p>
 </div>
 </section>
 <aside class="panel" aria-label="Vehicle setup">
 <h2>Set up your vehicle</h2>
 <label>Vehicle preset<select id="preset"></select></label>
+<label>Difficulty<select id="difficulty"><option value="easy">Easy · shorter driver</option><option value="medium" selected>Medium · average-height driver</option><option value="hard">Hard · taller driver</option></select></label>
+<small>Easy and Hard shift the seated eye height by 2½ in from Medium. Enter your measured eye height to use it as the baseline.</small>
 <div class="row"><button id="ar" class="primary" disabled>Start AR</button><button id="camera" disabled>Use camera</button></div>
 <small id="mode">3D demo · playable without a camera</small><small>For your vehicle, measure the hood and seated driver’s eye before starting AR. Android WebXR anchors the result to level pavement. The camera overlay uses the two hood marks for approximate alignment.</small>
 <button id="scan" hidden>Suggest a vehicle preset</button>
@@ -47,7 +49,7 @@
 <div class="ar-score"><output id="xrScore">0</output> kids hidden</div>
 <span class="cross" aria-hidden="true"></span>
 <div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong>
-<div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-stance>Switch posture</button><button data-skip>Next child</button><button data-finish>Show tally</button><button id="exit">Exit AR</button></div>
+<div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-stance>Change pose</button><button data-skip>Next child</button><button data-finish>Show tally</button><button id="exit">Exit AR</button></div>
 <p id="xrTally" hidden></p></div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
