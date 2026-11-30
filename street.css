@@ -11,6 +11,7 @@
 @media(max-width:390px){.panel{display:block}.panel-block:first-child{border-right:0}.panel-block:nth-child(2){border-top:1px solid var(--line)}.mast nav a:first-child{display:none}.readout{flex-wrap:wrap}#distance{text-align:left}}
 
 .intro p{max-width:34ch}
+.intro h2{max-width:24ch}
 #driver.primary{flex-shrink:0;min-height:42px;padding:7px 13px;background:#f5d9ac;color:var(--ink);border-color:#f5d9ac}
 #driver.primary:hover:enabled{background:#ffe8c8;border-color:#ffe8c8}
 .driver-aside{position:absolute;z-index:5;bottom:14px;left:14px;max-width:min(29ch,calc(100% - 28px));padding:9px 12px;border-radius:4px;background:#20312ff2;color:var(--card);font-size:.92rem;font-weight:650;pointer-events:none}
@@ -33,4 +34,5 @@
 .score small{margin-top:3px;color:var(--muted);font-size:.72rem}
 #recordLine{font-size:.87rem;font-weight:650}
 #potential{color:#31533e;font-weight:700}
+#activity{display:block;color:var(--muted);font-size:.79rem}
 @media(max-width:680px){.intro p{max-width:48ch}#driver.primary{padding-inline:9px}}

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {makeProp,propSizes} from './play-props.mjs';
 
 const pick=list=>list[Math.floor(Math.random()*list.length)];
 const bright=[0xf1c451,0xe58a8b,0x8cc9b6,0x85add9,0xba9ac4];
@@ -98,49 +99,37 @@ export function makeYardDressing(){
   chalk.renderOrder=1;
   group.add(chalk,toys);
 
-  const colors=bright.map(color=>new T.MeshStandardMaterial({color,roughness:.68}));
-  const dark=new T.MeshStandardMaterial({color:0x36433e,roughness:.9});
-  const toyBox=new T.BoxGeometry(1,1,1);
-  const toyBall=new T.SphereGeometry(1,16,10);
-  const wheel=new T.CylinderGeometry(1,1,1,13).rotateZ(Math.PI/2);
-  let marks=0;
-  function shape(toy,geometry,mat,x,y,z,w,h,d){
-    const mesh=new T.Mesh(geometry,mat);
-    mesh.position.set(x,y,z);mesh.scale.set(w,h,d);
-    toy.add(mesh);
-    return mesh;
-  }
+  const small=['ball','truck','doll','chalk','blocks','boat','blaster','pinecone','book','dinosaur','plane','binoculars'];
+  const large=['pool','bike','trike','wagon','scooter','hoop'];
+  let marks=0,smallBag=[],largeBag=[];
+  let occupied=[];
   function addToy(width){
-    const toy=new T.Group(),sign=Math.random()<.5?-1:1,mat=pick(colors);
-    toy.position.set(sign*(Math.max(2.02,width*.5+.36)+Math.random()*.97),0,-.16+Math.random()*3.04);
-    toy.rotation.y=Math.random()*Math.PI*2;
-    switch(Math.floor(Math.random()*4)){
-      case 0:
-        shape(toy,toyBox,mat,0,.065,0,.15,.083,.23);
-        shape(toy,toyBox,pick(colors),0,.123,-.021,.108,.049,.098);
-        for(const x of [-.084,.084])for(const z of [-.072,.072])shape(toy,wheel,dark,x,.041,z,.027,.041,.041);
-        break;
-      case 1:
-        for(let i=0;i<3;i++){
-          shape(toy,toyBox,pick(colors),.11*i-.13,.05,.022*i,.096,.092,.095).rotation.y=i*.19;
-        }
-        break;
-      case 2:
-        shape(toy,toyBox,mat,0,.046,0,.17,.044,.51);
-        shape(toy,toyBox,mat,0,.085,.22,.048,.08,.052);
-        for(const z of [-.199,.195])shape(toy,wheel,dark,0,.034,z,.11,.034,.034);
-        break;
-      default:
-        shape(toy,toyBall,mat,0,.112,0,.112,.112,.112);
-        shape(toy,toyBall,pick(colors),0,.115,0,.113,.044,.113);
+    const big=marks%4===2;
+    const bag=big?largeBag:smallBag;
+    if(!bag.length)bag.push(...(big?large:small));
+    const index=Math.floor(Math.random()*bag.length);
+    const kind=bag[index];
+    const [w,,d]=propSizes[kind];
+    const scale=.84+Math.random()*.22, radius=Math.hypot(w,d)*scale*.5;
+    for(let i=0;i<16;i++){
+      const side=Math.random()<.44?-1:1;
+      const x=side*(Math.max(1.98,width*.5+.28)+radius+Math.random()*1.43);
+      const z=-3.4+Math.random()*7.1;
+      if(occupied.some(p=>Math.hypot(x-p.x,z-p.z)<radius+p.radius+.13))continue;
+      const toy=makeProp(kind,pick(bright),scale);
+      toy.position.set(x,-.029,z);
+      toy.rotation.y=Math.random()*Math.PI*2;
+      toys.add(toy);
+      occupied.push({x,z,radius});
+      bag.splice(index,1);
+      return;
     }
-    toys.add(toy);
   }
   function addChalk(){
     const sidewalk=Math.random()<.57;
     ink.save();
     ink.beginPath();
-    ink.rect(480,0,448,576); // driveway
+    ink.rect(480,0,448,512); // driveway
     ink.rect(0,394,1408,140); // public sidewalk
     ink.clip();
     ink.translate(sidewalk?75+Math.random()*1258:522+Math.random()*364,sidewalk?432+Math.random()*65:115+Math.random()*398);
@@ -187,10 +176,10 @@ export function makeYardDressing(){
     add(width){
       marks++;
       addChalk();
-      if(marks%2===1 && toys.children.length<24)addToy(width);
+      if(toys.children.length<42)addToy(width);
     },
     reset(){
-      marks=0;
+      marks=0;occupied=[];smallBag=[];largeBag=[];
       toys.clear();
       ink.clearRect(0,0,canvas.width,canvas.height);
       texture.needsUpdate=true;

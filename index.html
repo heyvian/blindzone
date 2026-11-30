@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#20312f">
-<meta name="description" content="You’re late for a very important meeting. How many kids can play right in front of your SUV before you see any of them? A satirical street-safety game in 3D and AR.">
+<meta name="description" content="Someone’s late for a very important meeting. How many kids can play right in front of the parked car before the driver sees any of them? A street-safety satire in 3D and AR.">
 <link rel="manifest" href="./ar.webmanifest">
 <link rel="stylesheet" href="./street.css">
 <title>The Blind Zone — A street visibility game</title>
@@ -16,8 +16,8 @@
   <nav aria-label="On this page"><a href="#play">Play</a><a href="#evidence">The real story <span aria-hidden="true">↘</span></a></nav>
 </header>
 <div class="intro">
-  <h2>You’re late for a very important meeting.</h2>
-  <p>And the neighborhood kids had the nerve to play outside. See how many can fit in front of your parked car, then see what you can spot over the hood.</p>
+  <h2>Someone’s late for a very important meeting.</h2>
+  <p>The neighborhood kids had the nerve to play outside. See how many can fit in front of the parked car, then see how many the driver can spot over the hood.</p>
 </div>
 <div class="layout" id="play">
 <section class="stage" aria-label="Game">
@@ -36,7 +36,7 @@
   </div>
   <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
   <div class="dock">
-    <div class="piece-row"><div><span id="pieceLabel" class="field-label">Child in play</span><strong id="next">Standing</strong></div>
+    <div class="piece-row"><div><span id="pieceLabel" class="field-label">Child in play</span><strong id="next">Standing</strong><small id="activity"></small></div>
       <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-rotate>Rotate <kbd>Q</kbd></button></div>
     </div>
     <div id="queuePanel" class="queue-panel"><span class="field-label">Up next</span><ol id="queue" aria-label="Upcoming children"></ol></div>
@@ -63,7 +63,7 @@
       <p>The default eye sits 10 in below the exterior roof (8½ in for the sedan). Easy and Hard shift it down or up by 2½ in. Your seated measurement gives a closer fit.</p>
     </details>
   </div>
-  <div class="panel-block demo"><h3>Delegate it</h3><p>Let a random crowd play, move around, and find combos while you check your calendar.</p><button data-auto>Auto-fill wedge</button></div>
+  <div class="panel-block demo"><h3>Delegate it</h3><p>Let the neighborhood take over the driveway while the driver checks the calendar.</p><button data-auto>Auto-fill wedge</button></div>
   <div class="panel-block"><h3>Try it at life size</h3>
     <div class="row"><button id="ar" disabled>Start AR</button><button id="camera" disabled>Use camera</button></div>
     <small id="mode">3D demo</small>
