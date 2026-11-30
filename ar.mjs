@@ -415,6 +415,7 @@ for (const [key,label,min,max] of fields) {
 }
 function choose(name) {
   profile=presets[name];
+  $('sceneVehicle').textContent=name;
   const {hoodWidth,hoodFront,hoodRear,hoodLength,eyeSetback,eyeOffset}=profile;
   // A cone result from another trim or driver cannot locate this occupant.
   // Start with an explicit roof clearance that can be replaced by a measurement.
@@ -575,6 +576,10 @@ function contours(groups) {
 }
 function showVisibility(preview=null,canPlace=true,previewVisible=false) {
   const visible=visiblePlaced.length>0 || previewVisible;
+  const signal=$('visibility');
+  const label=driver?'From the driver’s seat':visible?'Child crosses the sightline':!canPlace?'Space occupied':preview?'Fully inside the wedge':'Hood blind zone';
+  if(signal.textContent!==label)signal.textContent=label;
+  signal.dataset.state=visible||!canPlace?'outside':'inside';
   wedgeSurface.color.set(visible || !canPlace?pastelRed:pastelGreen);
   wedgeEdge.color.set(visible || !canPlace?0xffada7:0xc9f6ba);
   if(calmFace) calmFace.visible=!visible;
@@ -1305,6 +1310,7 @@ function refresh() {
   for(const button of document.querySelectorAll('[data-finish]')) button.disabled=!parked.length || tally || Boolean(auto);
   for(const button of document.querySelectorAll('[data-stance],[data-skip]')) button.disabled=tally || Boolean(auto);
   for(const id of ['tally','xrTally']) $(id).hidden=!tally;
+  $('resultBox').hidden=$('xrResearch').hidden=!tally;
   board.visible=!driver;
   if(driver || tally || unplaced) aim(null);
   else if(carry.visible) aim(hovered);

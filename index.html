@@ -1,66 +1,93 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#20312f">
+<meta name="description" content="An absurd street-safety game about the space a driver cannot see directly in front of a parked vehicle. Play in 3D or align the sightline in AR.">
 <link rel="manifest" href="./ar.webmanifest">
-<meta name="theme-color" content="#141a20">
-<title>The Blind Zone — 3D & AR</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#141a20;color:#f4f5ef;font:16px system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:18px;display:grid;gap:16px}header{display:flex;align-items:center;justify-content:space-between;gap:14px}h1{margin:0;font-size:clamp(1.65rem,5vw,3rem);font-weight:950;letter-spacing:-.07em;font-style:italic;text-transform:uppercase}a{color:#d5fd69}.layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px}.stage{position:relative;align-self:start;overflow:hidden;background:#222d36;border:1px solid #45515c;border-radius:15px}.screen{position:relative;height:clamp(340px,60vh,640px);overflow:hidden}.screen canvas,.screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.screen canvas{touch-action:none}.cross{pointer-events:none;position:absolute;left:50%;top:50%;translate:-50% -50%;width:28px;height:28px;border:2px solid #d5fd69;border-radius:50%}.panel,.dock{background:#202830;padding:14px;display:grid;gap:12px}.panel{border-radius:15px;align-content:start}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.score{position:absolute;top:12px;left:12px;pointer-events:none;background:#141a20ee;border-radius:9px;padding:7px 11px}.score output{color:#d5fd69;font-weight:950;font-size:1.5em}.screen #placement{position:absolute;bottom:12px;left:12px;right:12px;margin:auto;width:max-content;max-width:calc(100% - 24px)}button,select,input{font:inherit;color:inherit}button,select{padding:8px 11px;min-height:44px;background:#303b45;border:1px solid #667582;border-radius:8px}button{cursor:pointer;font-weight:700}button.primary,button[aria-pressed=true]{background:#d5fd69;color:#151b1d;border-color:#d5fd69}button:disabled{opacity:.45;cursor:default}input[type=number]{width:100%;padding:7px;background:#151c22;border:1px solid #667582;border-radius:6px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}label{display:grid;gap:4px;font-size:.9rem}summary{cursor:pointer;font-weight:700}p, h2{margin:0}small{font-size:.875rem;color:#c1cbd1}#status{min-height:2.8em}#arHud{display:none}#arHud:fullscreen,#arHud.active{display:block;background:transparent}#arHud .ar-controls{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));left:12px;right:12px;background:#141a20ee;padding:12px;border-radius:12px;display:grid;gap:8px}#arHud .ar-score{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;background:#141a20ee;padding:8px;border-radius:8px}[hidden]{display:none!important}@media(max-width:740px){main{padding:10px}.layout{grid-template-columns:1fr}.screen{height:clamp(280px,44vh,500px)}}
-.speech{position:absolute;z-index:14;max-width:min(17rem,78%);transform:translate(-50%,-100%);padding:.53rem .72rem;background:#f7f7ef;color:#162128;border-radius:12px;box-shadow:0 3px 18px #0006;font-weight:700;pointer-events:none}.speech.aiming::after{content:'';position:absolute;top:100%;left:50%;border:7px solid transparent;border-top-color:#f7f7ef}.ar-score #xrSpeech{margin-top:.38rem;display:block;font-size:.92rem}
-.combo-hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:12;background:#173047;color:#b9eaff;padding:.42rem .65rem;border-radius:8px;font-weight:700;pointer-events:none;text-align:center}.ar-controls #xrComboHint{color:#b9eaff;font-weight:700}
-</style>
-<style>
-#overview{position:absolute;top:12px;right:12px;background:#17242ded}
-.combo-hint{max-width:calc(100% - 24px);width:max-content;font-size:.91rem}
-#tally:not([hidden]){padding:.75rem;border-left:3px solid #d5fd69;background:#182128}
-</style>
+<link rel="stylesheet" href="./street.css">
+<title>The Blind Zone — A street visibility game</title>
+</head>
+<body>
 <main>
-<header><h1>The Blind Zone</h1></header>
-<div class="layout">
+<header class="mast">
+  <div class="identity"><span class="mark" aria-hidden="true"></span><h1>The Blind Zone</h1></div>
+  <nav aria-label="On this page"><a href="#play">Play</a><a href="#evidence">Research &amp; reporting <span aria-hidden="true">↘</span></a></nav>
+</header>
+<div class="intro">
+  <h2>How many children can a hood hide?</h2>
+  <p>Arrange a playgroup in front of a parked vehicle. Then take the driver’s seat.</p>
+</div>
+<div class="layout" id="play">
 <section class="stage" aria-label="Game">
-<div class="screen" id="screen">
-<video id="video" muted playsinline hidden></video>
-<div class="score"><output id="score">0</output> kids hidden</div>
-<button id="overview" hidden>View whole wedge</button>
-<div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
-<span class="cross" id="cross" hidden aria-hidden="true"></span>
-<button id="placement" class="primary" hidden></button>
-</div>
-<div class="dock">
-<p id="status" role="status">Aim the ghost and click or tap to place. R or right-click changes pose.</p>
-<div class="row"><strong id="next"></strong><button data-stance>Change pose</button><button data-skip>Next child</button><button data-pack>Place in open space</button><button data-combo>Find combo</button></div>
-<div class="row"><button id="driver" aria-pressed="false">Driver’s view</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button data-reset>Reset</button></div>
-<small>How many children can fit in front of this parked car before the driver sees one? Aim near a playmate to preview a shared activity. Select <strong>Find combo</strong> to see both children’s poses, then <strong>Place combo</strong> to keep them. A pair lying down can make room for a third rider.</small><p id="tally" hidden></p>
-</div>
+  <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><button id="driver" aria-pressed="false">Driver’s view</button></div>
+  <div class="screen" id="screen">
+    <video id="video" muted playsinline hidden></video>
+    <div class="score"><output id="score">0</output><span>children<br>hidden</span></div>
+    <button id="overview" hidden>Zoom out</button>
+    <div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
+    <span class="cross" id="cross" hidden aria-hidden="true"></span>
+    <button id="placement" class="primary" hidden></button>
+  </div>
+  <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
+  <div class="dock">
+    <div class="piece-row"><div><span class="field-label">Child in play</span><strong id="next">Standing</strong></div>
+      <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-skip>Next child</button></div>
+    </div>
+    <div class="actions"><button data-combo class="primary">Set up a combo</button><button data-pack>Place in open space</button><button data-finish>Show tally</button><button data-reset class="quiet">Reset</button></div>
+    <p id="status" role="status">Aim the ghost and tap the pavement to place.</p>
+    <div class="result" id="resultBox" hidden><p id="tally" hidden></p><div class="source-links"><a href="#evidence">Compare with the research ↘</a><a href="https://www.youtube.com/watch?v=NDH3FDfVQl0">Watch WTHR’s driveway test ↗</a></div></div>
+    <details><summary>Controls &amp; playgroups</summary><p>Point at the pavement to move the ghost. Press R, right-click, or use Change pose before placing. Tap a placed child to change their pose. Drag outside the wedge to orbit.</p><p>Aim beside a playmate or select Find combo. The ghosts show how everyone will move. Choose Place combo to keep the arrangement. Two children lying crosswise can make a perch for a third.</p></details>
+  </div>
 </section>
 <aside class="panel" aria-label="Vehicle setup">
-<h2>Set up your vehicle</h2>
-<label>Vehicle preset<select id="preset"></select></label>
-<label>Difficulty<select id="difficulty"><option value="easy">Easy · shorter driver</option><option value="medium" selected>Medium · average-height driver</option><option value="hard">Hard · taller driver</option></select></label>
-<small>Easy and Hard move the eyes 2½ in below or above Medium. The default eye point is estimated 10 in below the exterior roof (8½ in for the sedan). Enter your seated eye height for a personal comparison.</small>
-<div class="row"><button id="ar" class="primary" disabled>Start AR</button><button id="camera" disabled>Use camera</button></div>
-<small id="mode">3D demo · playable without a camera</small><small>For your vehicle, measure the hood and seated driver’s eye before starting AR. Android WebXR anchors the result to level pavement. The camera overlay uses the two hood marks for approximate alignment.</small>
-<button id="scan" hidden>Suggest a vehicle preset</button>
-<button id="align" hidden>Realign bumper</button>
-<details><summary>Adjust hood and driver</summary>
-<div class="fields" id="fields"></div>
-<small>Measure driver setback and hood length from the front edge of the hood. Use a positive offset for the driver’s left side and a negative offset for the right.</small>
-</details>
-<small id="distance"></small>
-<details><summary>Vehicle dimensions &amp; sources</summary><div class="fields" style="grid-template-columns:1fr"><small id="specs"></small><small id="testResult"></small><small id="relatedStudy" hidden>IIHS measured 28% direct ground visibility in the forward 10 m semicircle for the 2023 Suburban. <a href="https://www.iihs.org/news/detail/new-iihs-measurement-technique-points-to-growth-in-vehicle-blind-zones">IIHS study</a></small><small>Exterior dimensions come from the listed model-year specifications. Hood shape, hood dimensions, cabin details and driver position are estimates. Real-world alignment uses the dimensions you enter. Standing heights approximate CDC median stature by age. Builds and poses vary. WTHR test values are model-line references and can represent a different year or trim. The game models direct visibility over the hood.</small><small><a id="specSource">Vehicle specifications</a> · <a id="testSource">WTHR test method</a> · <a id="testChart">Test chart</a> · <a href="https://www.cdc.gov/Growthcharts/Percentile_Data_Files.htm">CDC stature data</a></small></div></details>
-<details><summary>Install the web game</summary><div class="row"><button id="androidInstall">Android</button><button id="iosInstall">iPhone</button></div><small id="installHelp" role="status"></small></details>
-<small>The translucent wedge shows the blind zone straight ahead across the width of the hood. The score counts silhouettes fully hidden by the modeled hood. To check the estimate, compare where a 29 in cone first comes into view from the driver’s seat while the vehicle stays parked. Use a parked vehicle and keep real children out of the setup.</small>
+  <div class="panel-block"><h3>Vehicle setup</h3>
+    <label>Parked vehicle<select id="preset"></select></label>
+    <label>Driver height<select id="difficulty"><option value="easy">Easy · shorter driver</option><option value="medium" selected>Medium · average-height driver</option><option value="hard">Hard · taller driver</option></select></label>
+    <details><summary>Hood &amp; eye measurements</summary>
+      <p>Measure on a parked vehicle. Measure both the eye setback and hood length from the front of the hood. Positive offset puts the driver on the left.</p>
+      <div class="fields" id="fields"></div>
+      <p>The default eye sits 10 in below the exterior roof (8½ in for the sedan). Easy and Hard shift it down or up by 2½ in. Your seated measurement gives a closer fit.</p>
+    </details>
+  </div>
+  <div class="panel-block demo"><h3>Skip to the result</h3><p>Let the game pack the wedge with the youngest modeled children, then look over the hood.</p><button data-auto>Auto-fill wedge</button></div>
+  <div class="panel-block"><h3>Try it at life size</h3>
+    <div class="row"><button id="ar" disabled>Start AR</button><button id="camera" disabled>Use camera</button></div>
+    <small id="mode">3D demo</small>
+    <button id="scan" hidden>Suggest a vehicle preset</button><button id="align" hidden>Realign bumper</button>
+    <details><summary>Phone setup</summary><p>On a supported Android device, mark the pavement below the two front hood corners to anchor the wedge. The camera overlay uses two marks for approximate alignment. Keep the phone still after aligning. Use a parked vehicle and keep real children away from the setup.</p><div class="row"><button id="androidInstall">Install on Android</button><button id="iosInstall">Install on iPhone</button></div><small id="installHelp" role="status"></small></details>
+  </div>
+  <details class="model-notes"><summary>Sources for this model</summary>
+    <p id="specs"></p><p id="testResult"></p><p id="relatedStudy" hidden>IIHS reports 28% direct ground visibility in the forward 10 m semicircle for the 2023 Suburban. <a href="#evidence">See the comparison</a></p>
+    <p>Exterior dimensions follow model-year specifications. The bodywork, hood profile and eye position are reconstructions. The score counts children whose modeled bodies fit in the straight, hood-width wedge.</p>
+    <p>Child heights approximate the CDC median for each age. The 29 in cone results come from other test setups and may differ by year, trim and driver.</p>
+    <div class="source-links"><a id="specSource">Vehicle specifications</a><a id="testSource">Cone test method</a><a id="testChart">Cone measurements</a><a href="https://www.cdc.gov/Growthcharts/Percentile_Data_Files.htm">CDC stature data</a></div>
+  </details>
 </aside>
 </div>
+<section class="evidence" id="evidence" aria-labelledby="research-title">
+  <div class="section-head"><h2 id="research-title">Research &amp; reporting</h2><a href="#play">Back to the game ↑</a></div>
+  <div class="sources-grid">
+    <article class="study"><p class="source-name">U.S. DOT Volpe Center &amp; IIHS · 2025</p><h3>What the driver could see</h3>
+      <p>Researchers measured the visible ground in a 10 m semicircle ahead of the driver. The visible share for the Chevrolet Suburban fell by half from the 2000 model to the 2023 model.</p>
+      <div class="bars" aria-label="Suburban visible ground, 56 percent in 2000 and 28 percent in 2023"><div><span>2000</span><i style="--value:56%"></i><b>56%</b></div><div><span>2023</span><i style="--value:28%"></i><b>28%</b></div></div>
+      <p class="source-note">The game isolates the narrow strip directly ahead of the hood. The study also measured the areas to either side.</p>
+      <div class="source-links"><a href="https://www.iihs.org/research-areas/bibliography/ref/2336">Read the study ↗</a><a href="https://www.iihs.org/news/detail/new-iihs-measurement-technique-points-to-growth-in-vehicle-blind-zones">See IIHS measurements ↗</a></div>
+    </article>
+    <article><p class="source-name">WTHR 13 Investigates · 2019</p><h3>The driveway demonstration</h3><p>Watch families and reporters test what disappears directly in front of a parked vehicle. The driver’s-eye reveal in this game lets you try the same question at different heights.</p><a href="https://www.youtube.com/watch?v=NDH3FDfVQl0">Watch the original report ↗</a></article>
+    <article><p class="source-name">Consumer Reports · Auto Test Center</p><h3>The view from a pickup</h3><p>Consumer Reports examined how tall front ends affect what a driver can see up close, and what that design means for people walking in front of a truck.</p><a href="https://www.consumerreports.org/cars/car-safety/the-hidden-danger-of-big-pickup-trucks-a9662450602/">Read the investigation ↗</a></article>
+  </div>
+</section>
 </main>
 <div id="arHud">
-<div class="ar-score"><output id="xrScore">0</output> kids hidden<span id="xrSpeech" hidden></span></div>
-<span class="cross" aria-hidden="true"></span>
-<div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><span id="xrComboHint" hidden></span>
-<div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-combo>Find combo</button><button data-stance>Change pose</button><button data-skip>Next child</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button id="exit">Exit AR</button></div>
-<p id="xrTally" hidden></p></div>
+  <div class="ar-score"><output id="xrScore">0</output> children hidden<span id="xrSpeech" hidden></span></div>
+  <span class="cross" aria-hidden="true"></span>
+  <div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><span id="xrComboHint" hidden></span>
+    <div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-combo>Find combo</button><button data-stance>Change pose</button><button data-skip>Next child</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button id="exit">Exit AR</button></div>
+    <p id="xrTally" hidden></p><a id="xrResearch" href="https://www.iihs.org/research-areas/bibliography/ref/2336" target="_blank" rel="noopener" hidden>Read the visibility study ↗</a>
+  </div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
 <script type="module" src="./ar.mjs"></script>
-</html>
+</body></html>
