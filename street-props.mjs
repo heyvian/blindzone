@@ -58,7 +58,7 @@ export function makeDepartureProps(route,curbZ){
     const group=last?wheelieBin():warningSign();
     const x=car.x,z=curbZ+.21;
     group.position.set(x,0,z);
-    items.push({group,x,z,time,struck:false});
+    items.push({kind:last?'bin':'sign',group,x,z,time,struck:false});
   }
   return items;
 }

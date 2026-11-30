@@ -9,6 +9,7 @@ import {exterior} from './exterior.mjs';
 import {buildCoachwork,outdoorReflections} from './coachwork.mjs';
 import {bodyPart,faceFeatures,hairLocks,support as shapeSupport,contours as bodyContours} from './people.mjs';
 import {makePlacementEffects,makeYardDressing} from './play-effects.mjs';
+import {makeGameAudio} from './game-audio.mjs';
 import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {floorGrip,heldGrip,playStep,reachBudget,twoHands} from './play-choreography.mjs';
 import {makeDepartureProps,makeStreetProps} from './street-props.mjs';
@@ -72,7 +73,8 @@ const neighborhood=makeNeighborhood();
 const yardDressing=makeYardDressing();
 const puzzleYard=makePuzzleYard();
 neighborhood.add(yardDressing.group,puzzleYard.group);
-const placementEffects=makePlacementEffects(root,$('sound'));
+const placementEffects=makePlacementEffects(root);
+const gameAudio=makeGameAudio($('sound'));
 const sky=new T.Color(0xbcd9e5);
 const neighborhoodFog=new T.Fog(0xbcd9e5,23,68);
 scene.add(neighborhood);
@@ -1764,7 +1766,8 @@ function setPuzzleControls(active){
 }
 function startPuzzle(index){
   $('puzzleReview').close();
-  placementEffects.stopPhone();
+  gameAudio.stopPhone();
+  gameAudio.setUrgency(0);
   clearPuzzleReaction();
   puzzleYard.reset({compact:index<2});
   if(puzzle)puzzleActivity.clear();
@@ -1828,7 +1831,7 @@ function startPuzzle(index){
 }
 function leavePuzzle(){
   $('puzzleReview').close();
-  placementEffects.stopPhone();
+  gameAudio.stopPhone();
   clearPuzzleReaction();
   puzzleActivity.clear();
   puzzleYard.reset();
@@ -1892,7 +1895,8 @@ function updatePuzzleCall(progress){
   puzzle.beat=beat;
   puzzle.urgency=Math.floor(4*beat/puzzle.call.length);
   const [caller,reply]=puzzle.call[beat];
-  placementEffects.phone(puzzle.urgency,caller.length+reply.length);
+  gameAudio.setUrgency(beat/(puzzle.call.length-1));
+  gameAudio.phone(puzzle.urgency,caller.length+reply.length);
   $('puzzleCaller').textContent='Phone · “'+caller+'”';
   setPuzzleDriverLine(reply);
   $('puzzlePressure').toggleAttribute('data-urgent',puzzle.urgency>=2);
@@ -1994,6 +1998,7 @@ function puzzleIsEditable(time){
 function selectPuzzleChild(index){
   const time=performance.now();
   if(!puzzleIsEditable(time)||!parked[index])return;
+  if(puzzle.selected!==index)gameAudio.cue('select');
   puzzle.selected=index;
   updatePuzzleControls();
   followPuzzleChild(time);
@@ -2013,7 +2018,8 @@ function aimPuzzleChild(index){
     piece.aim=null;
   }else piece.aim=turn;
   piece.aimedAt=index;
-  if(piece.character==='odin')placementEffects.reaction('story',.85);
+  gameAudio.cue('aim');
+  if(piece.character==='odin')gameAudio.reaction('story',.85);
   if(puzzle.deadline===Infinity)puzzle.deadline=time+puzzle.level.seconds*1000;
   puzzle.moved=true;
   updateActivityClearance();
@@ -2039,7 +2045,7 @@ function beginPuzzlePreview({from,to,kind}){
     puzzle.movingToy=source.group.userData.motion.toy;
     if(puzzle.movingToy)puzzle.movingToy.visible=false;
   }
-  placementEffects.reaction(kind,puzzle.active.has(to)?1:.40);
+  gameAudio.reaction(kind,puzzle.active.has(to)?1:.40);
 }
 function recomputePuzzlePath(time){
   const firstLook=!puzzle.plan;
@@ -2154,11 +2160,13 @@ function finishPuzzle(time){
   puzzle.phase='seen';
   discoverPuzzleToys([step.to],source.activity.prop);
   puzzle.preview=null;
-  placementEffects.stopPhone();
+  gameAudio.setScene('quiet');
+  gameAudio.stopPhone();
   $('puzzleCaller').textContent='';
   setPuzzleDriverLine(payoff[0]);
   $('puzzlePressure').removeAttribute('data-urgent');
-  placementEffects.reaction(payoff[2]);
+  gameAudio.reaction(payoff[2]);
+  gameAudio.cue('win',puzzle.discovered.size===puzzle.toyCount);
   if(reducedMotion.matches)showPuzzleReveal(time);
   else{
     puzzle.revealAt=time+920;
@@ -2196,7 +2204,7 @@ function tickPuzzle(time){
   if(time>=puzzle.deadline){
     puzzle.phase='left';
     updatePuzzleYardProgress();
-    placementEffects.stopPhone();
+    gameAudio.stopPhone();
     puzzleAim.visible=false;
     clearPuzzleReaction();
     puzzle.active.clear();
@@ -2362,6 +2370,7 @@ function say(message) {
   $('xrStatus').textContent = message;
 }
 function refresh() {
+  gameAudio.setScene(tally||(puzzle&&puzzle.phase!=='setup')?'quiet':puzzle?'puzzle':roundInPlay()?'packing':'menu');
   const piece=auto?auto.lastPiece:current();
   refreshComboControls();
   visiblePlaced=parked.filter(piece=>!fits(piece,piece));
@@ -2515,6 +2524,7 @@ function applyPlacement(target,piece){
   if(shownPlan)refreshCarry();
   groupCache.clear();
   placementEffects.place(target,Boolean(target.actors));
+  gameAudio.cue('place',Boolean(target.actors));
   if(mode==='3d')yardDressing.add(sizes.width);
   const group=recordPlacement(target,piece,drawKid);
   if(group)beginGesture(group);
@@ -3009,6 +3019,7 @@ function updateDriverAside(){
 function clearEnding(){
   reviewVisible=false;
   if(!ending)return;
+  gameAudio.stopEngine();
   for(const {piece} of ending.paths)piece.group.visible=true;
   inflatables.clear();
   clear(departureMarks);
@@ -3112,7 +3123,7 @@ function moveLooseProps(car,t,still){
       const forward=air?1.05+variation*1.7:.78;
       obstacle.kick={t,vx:(cos*sign*slide+sin*forward)*impactGain,
         vz:(-sin*sign*slide+cos*forward)*impactGain,sign,variation};
-      placementEffects.impact(obstacle.kind,air);
+      gameAudio.impact(obstacle.kind,air);
     }
     const {t:start,vx,vz,sign,variation}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
     const drag=1-Math.exp(-age*(air?1.68:1.75)),ball=obstacle.kind==='ball';
@@ -3158,6 +3169,7 @@ function tickEnding(time){
     ending.settledAt=time;
     endingCaption(parked.length?'The car stayed parked.':'Nobody was in the blind zone.',
       parked.length?'The driver saw a child and stopped before pulling away.':'The next child was too large to hide in this setup.');
+    if(parked.length)gameAudio.cue('win');
     refresh();
     return;
   }
@@ -3177,15 +3189,21 @@ function tickEnding(time){
     setView();
   }
   const car=ending.route.at(t);
+  if(!ending.reduced&&t<ending.route.completeAt){
+    const speed=(ending.route.at(t+.04).distance-car.distance)/.04;
+    const load=Math.max(car.skid,1-t*.86);
+    const level=1-T.MathUtils.smoothstep(t,ending.route.completeAt-1,ending.route.completeAt);
+    gameAudio.engine(speed,load,level,profile.name===puzzles.at(-1).vehicle);
+  }
   if(!ending.squealed&&(car.skid>.35||ending.reduced)){
-    placementEffects.squeal();
+    gameAudio.squeal();
     ending.squealed=true;
   }
   for(const item of ending.roadside){
     if(t<item.time)continue;
     if(!item.struck){
       item.struck=true;
-      placementEffects.impact('wagon');
+      gameAudio.impact(item.kind);
     }
     const age=ending.reduced?2:t-item.time;
     const roll=1-Math.exp(-age*3.8);
@@ -3210,6 +3228,8 @@ function tickEnding(time){
   moveLooseProps(car,t,ending.reduced);
   ending.lastPhysics=t;
   if(t>=ending.route.completeAt){
+    gameAudio.stopEngine();
+    gameAudio.cue('left');
     inflatables.clear();
     ending.phase='result';
     ending.settledAt=time;

@@ -4,184 +4,16 @@ import {makeProp,propSizes} from './play-props.mjs';
 const pick=list=>list[Math.floor(Math.random()*list.length)];
 const bright=[0xf1c451,0xe58a8b,0x8cc9b6,0x85add9,0xba9ac4];
 
-// A short sound and pulse acknowledge a successful placement. These signals
-// are purely decorative and never change a floor position or the score.
-export function makePlacementEffects(root,soundButton) {
+// A short pulse acknowledges a successful placement.
+export function makePlacementEffects(root) {
   const group=new T.Group();
   root.add(group);
   const ring=new T.RingGeometry(.90,1,40).rotateX(-Math.PI/2);
   const dot=new T.IcosahedronGeometry(.026,0);
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
-  let pulses=[],audio,muted=false,nextImpact=0,rattle,phoneBus;
-
-  function unlockAudio(){
-    if(muted)return;
-    const Audio=window.AudioContext||window.webkitAudioContext;
-    if(!Audio)return;
-    try{
-      audio??=new Audio();
-      if(audio.state!=='running')audio.resume().catch(()=>{});
-    }catch{}
-  }
-  document.addEventListener('pointerdown',unlockAudio,{passive:true});
-  document.addEventListener('keydown',unlockAudio);
-  soundButton.onclick=()=>{
-    muted=!muted;
-    if(muted)stopPhone();
-    else unlockAudio();
-    soundButton.textContent=muted?'Sound off':'Sound on';
-    soundButton.setAttribute('aria-pressed',String(!muted));
-  };
-
-  function chime(combo){
-    if(muted||audio?.state!=='running')return;
-    const tones=combo?[523.25,659.25,783.99]:[440,659.25];
-    const now=audio.currentTime;
-    tones.forEach((pitch,index)=>{
-      const start=now+index*.047,osc=audio.createOscillator(),volume=audio.createGain();
-      osc.type='sine';
-      osc.frequency.setValueAtTime(pitch,start);
-      volume.gain.setValueAtTime(.0001,start);
-      volume.gain.exponentialRampToValueAtTime(index===0?.075:.047,start+.014);
-      volume.gain.exponentialRampToValueAtTime(.0001,start+.16);
-      osc.connect(volume);volume.connect(audio.destination);
-      osc.start(start);osc.stop(start+.17);
-    });
-  }
-  function stopPhone(){
-    phoneBus?.disconnect();
-    phoneBus=null;
-  }
-  // Keep the cadence of a call as the driver's voice gives way to engine revs.
-  function phone(beat,variation){
-    if(muted||!audio)return;
-    stopPhone();
-    phoneBus=audio.createGain();
-    phoneBus.connect(audio.destination);
-    function voice(time,duration,{motor=false,pitch,strength}){
-      if(strength<=0)return;
-      const osc=audio.createOscillator(),filter=audio.createBiquadFilter(),shape=audio.createGain();
-      osc.type=motor?'sawtooth':'triangle';
-      filter.type=motor?'lowpass':'bandpass';
-      filter.Q.value=motor?.8:2.7;
-      filter.frequency.setValueAtTime(motor?325:pitch*4.3,time);
-      filter.frequency.exponentialRampToValueAtTime(motor?710:pitch*3.4,time+duration*.65);
-      osc.frequency.setValueAtTime(pitch,time);
-      osc.frequency.exponentialRampToValueAtTime(pitch*(motor?2.3:1.21),time+duration*.59);
-      osc.frequency.exponentialRampToValueAtTime(pitch*(motor?1.28:.81),time+duration);
-      shape.gain.setValueAtTime(.0001,time);
-      shape.gain.exponentialRampToValueAtTime(strength,time+(motor?.08:.018));
-      shape.gain.exponentialRampToValueAtTime(.0001,time+duration);
-      osc.connect(filter);filter.connect(shape);shape.connect(phoneBus);
-      osc.start(time);osc.stop(time+duration+.01);
-      osc.onended=()=>{osc.disconnect();filter.disconnect();shape.disconnect();};
-    }
-    const now=audio.currentTime+.02,inflection=variation%13;
-    for(let syllable=0;syllable<3+(inflection%2);syllable++){
-      voice(now+syllable*.115,.105+(syllable%2)*.02,{pitch:218+inflection*3+syllable*8,strength:.065});
-    }
-    const machine=beat*.25;
-    for(let syllable=0;syllable<3;syllable++){
-      const at=now+.56+syllable*(.14+machine*.10);
-      voice(at,.136,{pitch:151+inflection*2-syllable*7,strength:.078*(1-machine)});
-      voice(at,.205+machine*.19,{motor:true,pitch:47+beat*6+syllable*5,strength:.07*machine});
-    }
-  }
-  function reaction(kind,strength=1){
-    if(muted||audio?.state!=='running')return;
-    const notes={
-      water:[['sine',680,460,0,.14],['triangle',740,230,.61,.19]],
-      ball:[['triangle',328,145,.08,.20],['sine',275,132,.34,.15],['triangle',196,112,.54,.12]],
-      blocks:[['triangle',502,167,0,.10],['square',432,228,.11,.12],['sawtooth',168,286,.27,.25],['square',294,135,.48,.23]],
-      ears:[['sine',734,388,0,.12],['triangle',301,789,.18,.30],['sine',914,642,.44,.22]],
-      pinwheel:[['triangle',272,512,0,.12],['triangle',458,763,.13,.13],['sine',890,561,.29,.29]],
-      lecture:[['triangle',206,139,0,.149],['sine',173,126,.19,.107],
-        ['triangle',226,195,.32,.079],['triangle',186,134,.43,.149]],
-      story:[['triangle',208,317,0,.14],['triangle',345,279,.142,.112],['triangle',246,186,.28,.22]],
-      plane:[['triangle',391,741,0,.15],['sine',672,1101,.16,.24],['sine',1029,497,.40,.23]],
-      dino:[['sine',100,62,0,.17],['triangle',185,318,.14,.29],['sawtooth',263,88,.35,.32]],
-      bucket:[['triangle',439,286,0,.19],['sine',217,141,.046,.17]],
-      blockCatch:[['triangle',568,313,0,.15],['sine',401,212,.078,.21]],
-      balloonCatch:[['triangle',592,810,0,.12],['sine',748,512,.14,.28]],
-      planeCatch:[['triangle',328,519,0,.11],['sine',605,331,.085,.24]],
-      dinoCatch:[['triangle',184,432,0,.15],['square',403,148,.14,.24]]
-    };
-    const now=audio.currentTime;
-    for(const [wave,pitch,fall,delay,duration] of notes[kind]){
-      const start=now+delay,osc=audio.createOscillator(),gain=audio.createGain();
-      osc.type=wave;
-      osc.frequency.setValueAtTime(pitch,start);
-      osc.frequency.exponentialRampToValueAtTime(fall,start+duration);
-      gain.gain.setValueAtTime(.0001,start);
-      gain.gain.exponentialRampToValueAtTime(.064*strength,start+.012);
-      gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
-      osc.connect(gain);gain.connect(audio.destination);
-      osc.start(start);osc.stop(start+duration+.01);
-      osc.onended=()=>{osc.disconnect();gain.disconnect();};
-    }
-  }
-  // Each first contact gets a quiet, short toy sound. Stagger close contacts
-  // so a packed driveway sounds like a succession of bounces and clatters.
-  function impact(kind,inflatable){
-    if(muted||audio?.state!=='running')return;
-    const now=audio.currentTime,start=Math.max(now,nextImpact);
-    if(start-now>.13)return;
-    nextImpact=start+.049;
-    const gain=audio.createGain();
-    gain.connect(audio.destination);
-    if(inflatable||kind==='ball'){
-      const rubber=[{pitch:inflatable?155:121,delay:0,level:.16,time:.20},
-        {pitch:inflatable?189:144,delay:.116,level:.045,time:.10}];
-      for(const {pitch,delay,level,time} of rubber){
-        const at=start+delay,voice=audio.createOscillator(),envelope=audio.createGain();
-        voice.type=inflatable?'triangle':'sine';
-        voice.frequency.setValueAtTime(pitch,at);
-        voice.frequency.exponentialRampToValueAtTime(pitch*.41,at+time);
-        envelope.gain.setValueAtTime(.0001,at);
-        envelope.gain.exponentialRampToValueAtTime(level,at+.009);
-        envelope.gain.exponentialRampToValueAtTime(.0001,at+time);
-        voice.connect(envelope);envelope.connect(gain);
-        voice.start(at);voice.stop(at+time+.005);
-      }
-      return;
-    }
-    if(!rattle){
-      rattle=audio.createBuffer(1,Math.ceil(audio.sampleRate*.18),audio.sampleRate);
-      const samples=rattle.getChannelData(0);
-      for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
-    }
-    const source=audio.createBufferSource(),filter=audio.createBiquadFilter();
-    source.buffer=rattle;filter.type='bandpass';
-    filter.frequency.setValueAtTime(['trike','scooter','wagon'].includes(kind)?1550:760,start);
-    filter.Q.value=1.4;
-    gain.gain.setValueAtTime(.17,start);
-    gain.gain.exponentialRampToValueAtTime(.001,start+.063);
-    gain.gain.exponentialRampToValueAtTime(.055,start+.074);
-    gain.gain.exponentialRampToValueAtTime(.0001,start+.146);
-    source.connect(filter);filter.connect(gain);
-    source.start(start);source.stop(start+.15);
-  }
-  function squeal(){
-    if(muted||audio?.state!=='running')return;
-    const start=audio.currentTime;
-    for(const [pitch,level] of [[710,.075],[1170,.036]]){
-      const voice=audio.createOscillator(),gain=audio.createGain();
-      voice.type='triangle';
-      voice.frequency.setValueAtTime(pitch,start);
-      voice.frequency.exponentialRampToValueAtTime(pitch*1.58,start+.21);
-      voice.frequency.exponentialRampToValueAtTime(pitch*.68,start+.78);
-      gain.gain.setValueAtTime(.0001,start);
-      gain.gain.exponentialRampToValueAtTime(level,start+.065);
-      gain.gain.exponentialRampToValueAtTime(level*.47,start+.51);
-      gain.gain.exponentialRampToValueAtTime(.0001,start+.79);
-      voice.connect(gain);gain.connect(audio.destination);
-      voice.start(start);voice.stop(start+.80);
-      voice.onended=()=>{voice.disconnect();gain.disconnect();};
-    }
-  }
+  let pulses=[];
 
   function place(target,combo){
-    chime(combo);
     const color=combo?0xf5ca79:0xe9fff4;
     const mat=new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,depthWrite:false});
     const pulse=new T.Group();
@@ -219,7 +51,7 @@ export function makePlacementEffects(root,soundButton) {
       return true;
     });
   }
-  return {place,impact,squeal,phone,stopPhone,reaction,update,reset(){pulses.forEach(remove);pulses=[];nextImpact=0;}};
+  return {place,update,reset(){pulses.forEach(remove);pulses=[];}};
 }
 
 // Successful moves gradually fill the surrounding yards with play, using
