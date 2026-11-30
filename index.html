@@ -8,6 +8,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#141a20;color:#f4f5ef;font:16px system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:18px;display:grid;gap:16px}header{display:flex;align-items:center;justify-content:space-between;gap:14px}h1{margin:0;font-size:clamp(1.65rem,5vw,3rem);font-weight:950;letter-spacing:-.07em;font-style:italic;text-transform:uppercase}a{color:#d5fd69}.layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px}.stage{position:relative;align-self:start;overflow:hidden;background:#222d36;border:1px solid #45515c;border-radius:15px}.screen{position:relative;height:clamp(340px,60vh,640px);overflow:hidden}.screen canvas,.screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.screen canvas{touch-action:none}.cross{pointer-events:none;position:absolute;left:50%;top:50%;translate:-50% -50%;width:28px;height:28px;border:2px solid #d5fd69;border-radius:50%}.panel,.dock{background:#202830;padding:14px;display:grid;gap:12px}.panel{border-radius:15px;align-content:start}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.score{position:absolute;top:12px;left:12px;pointer-events:none;background:#141a20ee;border-radius:9px;padding:7px 11px}.score output{color:#d5fd69;font-weight:950;font-size:1.5em}.screen #placement{position:absolute;bottom:12px;left:12px;right:12px;margin:auto;width:max-content;max-width:calc(100% - 24px)}button,select,input{font:inherit;color:inherit}button,select{padding:8px 11px;min-height:44px;background:#303b45;border:1px solid #667582;border-radius:8px}button{cursor:pointer;font-weight:700}button.primary,button[aria-pressed=true]{background:#d5fd69;color:#151b1d;border-color:#d5fd69}button:disabled{opacity:.45;cursor:default}input[type=number]{width:100%;padding:7px;background:#151c22;border:1px solid #667582;border-radius:6px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}label{display:grid;gap:4px;font-size:.9rem}summary{cursor:pointer;font-weight:700}p, h2{margin:0}small{font-size:.875rem;color:#c1cbd1}#status{min-height:2.8em}#arHud{display:none}#arHud:fullscreen,#arHud.active{display:block;background:transparent}#arHud .ar-controls{position:absolute;bottom:max(16px,env(safe-area-inset-bottom));left:12px;right:12px;background:#141a20ee;padding:12px;border-radius:12px;display:grid;gap:8px}#arHud .ar-score{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;background:#141a20ee;padding:8px;border-radius:8px}[hidden]{display:none!important}@media(max-width:740px){main{padding:10px}.layout{grid-template-columns:1fr}.screen{height:clamp(280px,44vh,500px)}}
 .speech{position:absolute;z-index:14;max-width:min(17rem,78%);transform:translate(-50%,-100%);padding:.53rem .72rem;background:#f7f7ef;color:#162128;border-radius:12px;box-shadow:0 3px 18px #0006;font-weight:700;pointer-events:none}.speech.aiming::after{content:'';position:absolute;top:100%;left:50%;border:7px solid transparent;border-top-color:#f7f7ef}.ar-score #xrSpeech{margin-top:.38rem;display:block;font-size:.92rem}
+.combo-hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:12;background:#173047;color:#b9eaff;padding:.42rem .65rem;border-radius:8px;font-weight:700;pointer-events:none;text-align:center}.ar-controls #xrComboHint{color:#b9eaff;font-weight:700}
 </style>
 <main>
 <header><h1>The Blind Zone</h1></header>
@@ -16,15 +17,15 @@
 <div class="screen" id="screen">
 <video id="video" muted playsinline hidden></video>
 <div class="score"><output id="score">0</output> kids hidden</div>
-<div id="speech" class="speech" hidden></div>
+<div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
 <span class="cross" id="cross" hidden aria-hidden="true"></span>
 <button id="placement" class="primary" hidden></button>
 </div>
 <div class="dock">
 <p id="status" role="status">Aim the ghost and click or tap to place. R or right-click changes pose.</p>
-<div class="row"><strong id="next"></strong><button data-stance>Change pose</button><button data-skip>Next child</button><button data-pack>Place in open space</button></div>
+<div class="row"><strong id="next"></strong><button data-stance>Change pose</button><button data-skip>Next child</button><button data-pack>Place in open space</button><button data-combo>Find combo</button></div>
 <div class="row"><button id="driver" aria-pressed="false">Driver’s view</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button data-reset>Reset</button></div>
-<small>Aim near a child who is playing to try a shared-space combo. Near the hood, two lying children can support a cross-legged sitter.</small><p id="tally" hidden></p>
+<small><strong>How combos work</strong> · Place a child lying down close to the hood. Switch the next child to lying down or cross-legged, then select Find combo. A blue ring marks the partner. To try it by hand, aim at a lying child to stack, or beside a child who’s playing to tuck into a shared space.</small><p id="tally" hidden></p>
 </div>
 </section>
 <aside class="panel" aria-label="Vehicle setup">
@@ -50,8 +51,8 @@
 <div id="arHud">
 <div class="ar-score"><output id="xrScore">0</output> kids hidden<span id="xrSpeech" hidden></span></div>
 <span class="cross" aria-hidden="true"></span>
-<div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong>
-<div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-stance>Change pose</button><button data-skip>Next child</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button id="exit">Exit AR</button></div>
+<div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><span id="xrComboHint" hidden></span>
+<div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-combo>Find combo</button><button data-stance>Change pose</button><button data-skip>Next child</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button id="exit">Exit AR</button></div>
 <p id="xrTally" hidden></p></div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>

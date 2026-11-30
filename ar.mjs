@@ -1143,26 +1143,101 @@ function pointerAim(x,y) {
   }
   return point;
 }
+let suggestedTarget=null;
+const partnerRing=new T.Mesh(new T.RingGeometry(.22,.242,32).rotateX(-Math.PI/2),
+  new T.MeshBasicMaterial({color:0x8bdcff,depthTest:false,transparent:true,opacity:.82,side:T.DoubleSide}));
+partnerRing.renderOrder=10;
+partnerRing.visible=false;
+root.add(partnerRing);
+function comboHint(target) {
+  const partner=target?.partner;
+  const text=!partner?'':target.support
+    ? (target.level===3?'Three-child stack':'Two-child stack')+' · on '+partner.nickname+'’s back'
+    : 'Playgroup · tuck beside '+partner.nickname;
+  for(const id of ['comboHint','xrComboHint']) {
+    $(id).textContent=text;
+    $(id).hidden=!text;
+  }
+  partnerRing.visible=Boolean(partner && !driver && !tally && !auto);
+  if(partnerRing.visible) partnerRing.position.set(partner.x,.021,partner.z);
+}
+function findCombo(piece) {
+  for(const partner of parked) {
+    const stack=targetAt(partner.x,partner.z,piece);
+    if(stack.support) return stack;
+  }
+  for(const partner of parked) {
+    if(!partner.pose || partner.level!==1) continue;
+    for(const distance of [.16,.23,.31,.40,.49]) {
+      for(let i=0;i<8;i++) {
+        const angle=i*Math.PI/4;
+        const target=targetAt(partner.x+Math.sin(angle)*distance,partner.z+Math.cos(angle)*distance,piece);
+        if(target.partner && candidate(target,piece)) return target;
+      }
+    }
+  }
+  return null;
+}
+function previewCombo() {
+  if(auto || tally || driver || !root.visible) return;
+  const piece=current();
+  if(suggestedTarget) {
+    const target=suggestedTarget;
+    suggestedTarget=null;
+    if(candidate(target,piece)) {
+      commitPlacement(target,piece);
+      aim(null);
+      return;
+    }
+  }
+  if(!parked.length) {
+    say('Place a child first. Try one lying down close to the hood.');
+    return;
+  }
+  if(!piece.pose) {
+    say('Change from standing to a play pose. Try lying down or sitting cross-legged.');
+    return;
+  }
+  suggestedTarget=findCombo(piece);
+  if(!suggestedTarget) {
+    say('No combo fits this pose. Try a different pose or a shorter child.');
+    return;
+  }
+  aim(null);
+  refreshComboControls();
+  say('Blue ring marks the partner. Select Place combo to confirm.');
+}
+function refreshComboControls() {
+  for(const button of document.querySelectorAll('[data-combo]')) {
+    button.disabled=Boolean(auto || tally || driver || !root.visible);
+    button.textContent=suggestedTarget?'Place combo':'Find combo';
+    button.setAttribute('aria-pressed',String(Boolean(suggestedTarget)));
+  }
+}
+
 function aim(point) {
   hovered=point;
-  carry.visible=Boolean(point && !auto && !tally && !driver && root.visible);
+  carry.visible=Boolean((point || suggestedTarget) && !auto && !tally && !driver && root.visible);
   landing.visible=carry.visible;
   if(!carry.visible) {
+    comboHint(null);
     showVisibility();
     return;
   }
   const piece=current();
-  const target=targetAt(point.x,point.z,piece);
+  const target=suggestedTarget??targetAt(point.x,point.z,piece);
   carry.position.set(target.x,target.base,target.z);
   carry.rotation.y=(target.turn??0)*Math.PI/2;
   landing.position.set(target.x,.017,target.z);
   const hidden=fits(target,piece);
   const valid=hidden && free(target,piece);
+  comboHint(valid?target:null);
   landing.material.color.set(valid?0xc9f6ba:0xff827f);
   showVisibility(carry,valid,!hidden);
 }
 function cyclePose() {
   if(tally || auto) return;
+  suggestedTarget=null;
   pose=(pose+1)%poses.length;
   refreshCarry();
   aim(hovered);
@@ -1298,6 +1373,7 @@ function say(message) {
 }
 function refresh() {
   const piece=current();
+  refreshComboControls();
   visiblePlaced=parked.filter(piece=>!fits(piece,piece));
   const count=parked.length-visiblePlaced.length;
   for(const id of ['score','xrScore']) $(id).value=count;
@@ -1319,6 +1395,7 @@ function refresh() {
 }
 function resetGame() {
   auto=null;
+  suggestedTarget=null;
   demoFramed=false;
   visiblePlaced=[];
   parked=[];
@@ -1338,6 +1415,7 @@ function resetGame() {
   else if(marks.length===2) say('Place the next child inside the wedge.');
 }
 function advance() {
+  suggestedTarget=null;
   nextPerson=refill();
   refreshCarry();
   refresh();
@@ -1351,6 +1429,10 @@ function place(x,z) {
     say(free(target,piece)?'This pose is visible here. Try a lower pose or move closer.':'Choose an open spot or aim a sitting or lying child over a lying child.');
     return;
   }
+  commitPlacement(target,piece);
+}
+function commitPlacement(target,piece) {
+  suggestedTarget=null;
   const placed=drawKid(piece,target);
   parked.push(placed);
   if(target.partner) reaction(target.partner,target.support?'worried':'laughing');
@@ -1369,6 +1451,7 @@ function finish() {
   refresh();
 }
 for(const button of document.querySelectorAll('[data-auto]')) button.onclick=startAuto;
+for(const button of document.querySelectorAll('[data-combo]')) button.onclick=previewCombo;
 for(const button of document.querySelectorAll('[data-stance]')) button.onclick=cyclePose;
 window.addEventListener('keydown',event=>{
   if(!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase()==='r' &&
@@ -1428,6 +1511,8 @@ canvas.oncontextmenu=e=>{
 };
 canvas.onpointerdown=e=>{
   if(!e.isPrimary || e.button!==0) return;
+  suggestedTarget=null;
+  refreshComboControls();
   pointerRay(e.clientX,e.clientY);
   const piece=marks.length===2 || mode==='3d' ? pickedKid() : null;
   const grip=groundPoint(e.clientX,e.clientY);
@@ -1469,6 +1554,8 @@ canvas.onpointerleave=()=>{if(!drag) aim(null);};
 function restartAlignment() {
   marks = [];
   root.visible = false;
+  suggestedTarget=null;
+  refreshComboControls();
   aim(null);
   if(mode==='xr') {
     $('xrTap').textContent = 'Mark left corner';
@@ -1483,6 +1570,7 @@ function restartAlignment() {
 }
 function setMode(next) {
   mode = next;
+  suggestedTarget=null;
   auto=null;
   aim(null);
   root.position.set(0,0,0);
