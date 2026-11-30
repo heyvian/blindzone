@@ -469,6 +469,26 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 .ending-caption[data-impact=true] { border-left-color: var(--red); }
 .ending-caption strong, .ending-caption span { display: block; }
 .ending-caption strong { margin-bottom: 3px; font: 700 1.53rem/1.03 var(--display); }
+.ending-caption[data-driver] {
+  left: 50%;
+  bottom: clamp(8px, 2.5vh, 18px);
+  width: max-content;
+  max-width: min(37ch, calc(100% - 24px));
+  transform: translateX(-50%);
+  border: 1px solid #718476;
+  border-bottom: 3px solid var(--yellow);
+  text-align: center;
+  font-size: clamp(1rem, 2.8vw, 1.25rem);
+  line-height: 1.2;
+}
+.ending-caption[data-driver] strong {
+  color: var(--yellow-light);
+  font-family: inherit;
+  font-size: .68rem;
+  line-height: 1.1;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
 #overview { top: 13px; right: 13px; min-height: 34px; }
 #placement { z-index: 7; bottom: 12px; left: 50%; transform: translateX(-50%); }
 .cross {

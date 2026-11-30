@@ -46,6 +46,7 @@ const probe = inch(29);
 const sizes = {};
 const eyeAdjustment={easy:-2.5,medium:0,hard:2.5};
 const driverPitch=T.MathUtils.degToRad(-12);
+const endingCountTime=1250,endingGlanceTime=1950,departureCutAt=.38;
 const driverVerticalFov=70,driverHorizontalFov=100;
 let baselineEye=0;
 let parked = [], nextPerson, pose = 0, facing = 0, tally = false, driver = false;
@@ -1989,7 +1990,7 @@ function updatePuzzleControls(){
   if(next!==null)$('puzzleNext').textContent='Next level · '+puzzles[next].name.split(' · ')[1];
   $('driver').disabled=intro||puzzle.phase==='left'||revealing||puzzle.winAt!=null&&puzzle.phase==='setup';
   const result=$('puzzleResult');
-  result.hidden=intro||puzzle.phase==='setup'||revealing;
+  result.hidden=intro||puzzle.phase==='setup'||revealing||Boolean(ending&&ending.phase!=='result');
   if(!result.hidden)result.textContent=puzzle.phase==='seen'?'The driver stopped':'The driver left';
   $('puzzleRetry').classList.toggle('primary',!result.hidden&&next===null);
   const piece=parked[puzzle.selected];
@@ -2242,10 +2243,8 @@ function tickPuzzle(time){
     puzzle.active.clear();
     puzzleActivity.clear();
     tally=true;
+    $('puzzleStatus').textContent='';
     startEnding();
-    ending.phase='glance';
-    ending.start=time-3201;
-    $('puzzleStatus').textContent='The driver hung up and left. Retry the same layout to try another chain.';
     return;
   }
   tickPuzzlePreview(time);
@@ -3042,8 +3041,10 @@ function makeTyreMarks(route){
 }
 
 function endingCaption(title,line,impact=false) {
-  $('endingCaption').hidden=false;
-  $('endingCaption').dataset.impact=String(impact);
+  const caption=$('endingCaption');
+  caption.hidden=false;
+  caption.dataset.impact=String(impact);
+  caption.toggleAttribute('data-driver',ending?.phase==='glance');
   $('endingTitle').textContent=title;
   $('endingLine').textContent=line;
 }
@@ -3092,7 +3093,11 @@ function startEnding(){
   const marks=paths.length?makeTyreMarks(route):null;
   const roadside=route?curbsideProps.map(prop=>({...prop,
     impact:firstDepartureContact(route,prop,{width,length:Math.max(inch(profile.length),sizes.length+.85)}),struck:false})):[];
-  ending={paths,route,wheelbase,marks,roadside,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
+  ending={paths,route,wheelbase,marks,roadside,lastPhysics:0,phaseAt:performance.now(),phase:'count',reduced:reducedMotion.matches};
+  if(puzzle?.phase==='left'){
+    showEndingGlance(ending.phaseAt);
+    return;
+  }
   driver=false;
   driverLookYaw=driverLookPitch=0;
   setView();
@@ -3100,6 +3105,16 @@ function startEnding(){
   const hidden=hiddenKids().length;
   endingCaption(hiddenKidsTitle(hidden),hidden?'From the driveway, they’re right there. Now look over the hood.':
     'See what the driver can spot over the hood.');
+}
+function showEndingGlance(time){
+  ending.phase='glance';
+  ending.phaseAt=time;
+  driver=true;
+  driverLookYaw=driverLookPitch=0;
+  setView();
+  refresh();
+  endingCaption('Driver',visiblePlaced.length?'“Wait. There’s someone right in front of me.”':
+    '“Nothing in my way. And somehow I’m still late.”');
 }
 // Exchange the cast for vinyl doubles, preserving each outfit and pose. Only
 // the doubles get the rubbery impact animation, which leaves the ground clean.
@@ -3191,36 +3206,34 @@ function tickEnding(time){
     }
     return;
   }
-  const elapsed=time-ending.start;
-  if(elapsed<1250)return;
+  const elapsed=time-ending.phaseAt;
   if(ending.phase==='count'){
-    ending.phase='glance';
-    driver=true;
-    setView();
-    refresh();
-    endingCaption('From the driver’s seat',ending.paths.length?
-      '“Looks clear. I’m already late.”':'“Wait. There’s someone right in front of me.”');
-  }
-  if(elapsed<3200)return;
-  if(!ending.paths.length){
-    ending.phase='result';
-    ending.settledAt=time;
-    endingCaption(parked.length?'The car stayed parked.':'Nobody was in the blind zone.',
-      parked.length?'The driver saw a child and stopped before pulling away.':'The next child was too large to hide in this setup.');
-    if(parked.length)gameAudio.cue('win');
-    refresh();
+    if(elapsed>=endingCountTime)showEndingGlance(time);
     return;
   }
   if(ending.phase==='glance'){
+    if(elapsed<endingGlanceTime)return;
+    if(!ending.route){
+      ending.phase='result';
+      ending.settledAt=time;
+      endingCaption(parked.length?'The car stayed parked.':'Nobody was in the blind zone.',
+        parked.length?'The driver saw a child and stopped before pulling away.':'The next child was too large to hide in this setup.');
+      if(parked.length)gameAudio.cue('win');
+      refresh();
+      return;
+    }
     ending.phase='drive';
+    ending.phaseAt=time;
     swapInflatables();
+  }
+  const t=ending.reduced?ending.route.completeAt:(time-ending.phaseAt)/1000;
+  if(driver&&t>=departureCutAt){
     driver=false;
     refresh();
     board.visible=false;
     endingCaption('The driver pulls away.','“If I catch the light, I can still make it.”');
     setView();
   }
-  const t=ending.reduced?ending.route.completeAt:(elapsed-3200)/1000;
   const car=ending.route.at(t);
   ending.car=car;
   if(!ending.reduced&&t<ending.route.completeAt){
@@ -3259,6 +3272,7 @@ function tickEnding(time){
     vehicle.position.set(car.x,car.y,car.z);
     vehicle.rotation.set(car.pitch,car.yaw,car.roll,'YXZ');
   }
+  if(driver)setView();
   coachwork.userData.brakeLamps.emissiveIntensity=car.brake*.95;
   const turn=Math.tan(car.steer);
   for(const [index,wheel] of coachwork.userData.wheels.entries()){
@@ -3287,7 +3301,10 @@ function tickEnding(time){
       '“They came out of nowhere.”',true);
     refresh();
     board.visible=false;
-    if(puzzle?.phase==='left')showPuzzleReview();
+    if(puzzle?.phase==='left'){
+      $('puzzleStatus').textContent='The driver pulled away. Retry the same layout to try another chain.';
+      showPuzzleReview();
+    }
   }
 }
 for(const button of document.querySelectorAll('[data-auto]')) button.onclick=startAuto;
@@ -3377,10 +3394,15 @@ function setView() {
     // The default aim is a slight glance down the road. Cap both axes of the
     // rectilinear view so a wide screen cannot stretch the cockpit excessively.
     // Drag-look swivels around exactly the point that defines the blind wedge.
-    camera.position.copy(eye());
     const pitch=driverPitch+driverLookPitch;
-    camera.lookAt(camera.position.clone().add(v(-Math.sin(driverLookYaw)*Math.cos(pitch),
-      Math.sin(pitch),Math.cos(driverLookYaw)*Math.cos(pitch))));
+    const seat=eye(),ahead=seat.clone().add(v(-Math.sin(driverLookYaw)*Math.cos(pitch),
+      Math.sin(pitch),Math.cos(driverLookYaw)*Math.cos(pitch)));
+    if(ending?.phase==='drive'){
+      model.localToWorld(seat);
+      model.localToWorld(ahead);
+    }
+    camera.position.copy(seat);
+    camera.lookAt(ahead);
   } else if(ending?.phase==='drive'||(ending?.phase==='result'&&ending.paths.length)){
     const overhead=7*Math.max(0,1.04/camera.aspect-1);
     camera.position.set(0,6.8+overhead,road.farEdge+3.27);
@@ -3554,7 +3576,7 @@ canvas.oncontextmenu=e=>{
   aim(pointerAim(e.clientX,e.clientY));
 };
 canvas.onpointerdown=e=>{
-  if(puzzle?.phase==='intro')return;
+  if(puzzle?.phase==='intro'||ending&&ending.phase!=='result')return;
   const touch=e.pointerType==='touch';
   if(touch){
     touchInput=true;
@@ -3597,6 +3619,7 @@ canvas.onpointerdown=e=>{
   if(!drag.orbit && !piece) aim(grip);
 };
 canvas.onpointermove=e=>{
+  if(ending&&ending.phase!=='result')return;
   if(fingers.has(e.pointerId)){
     fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pinch){
