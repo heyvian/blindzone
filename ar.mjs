@@ -3243,8 +3243,16 @@ function tickEnding(time){
       gameAudio.impact(item.kind);
     }
     const age=ending.reduced?2:t-hit.time;
-    const slide=(1-Math.exp(-age*4.6))*Math.min(item.kind==='sign'?.92:.59,hit.impactSpeed*.16);
-    const tip=T.MathUtils.smoothstep(age,0,item.kind==='sign'?.29:.40)*Math.PI/2;
+    if(item.kind==='sign'){
+      // The thin plastic figure folds onto the curb ahead of the outer tyre.
+      const fallen=T.MathUtils.smoothstep(age,0,.15);
+      const tip=fallen*Math.PI/2,slide=fallen*Math.min(.11,hit.impactSpeed*.018);
+      item.group.position.set(item.x+hit.normalX*slide,item.y+.092*Math.sin(tip),item.z+hit.normalZ*slide);
+      item.group.rotation.set(tip,fallen*Math.atan2(hit.normalX,hit.normalZ),0,'YXZ');
+      continue;
+    }
+    const slide=(1-Math.exp(-age*4.6))*Math.min(.59,hit.impactSpeed*.16);
+    const tip=T.MathUtils.smoothstep(age,0,.40)*Math.PI/2;
     const bounce=ending.reduced?0:Math.abs(Math.sin(age*13))*Math.exp(-age*7)*.13;
     item.group.position.set(item.x+hit.normalX*slide,item.y+item.radius*Math.sin(tip)*.72+bounce,item.z+hit.normalZ*slide);
     item.group.rotation.set(hit.normalZ*tip,.31*slide,-hit.normalX*tip,'YXZ');

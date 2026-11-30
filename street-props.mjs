@@ -11,31 +11,75 @@ function surface(hex){
   if(!surfaces.has(hex))surfaces.set(hex,new T.MeshStandardMaterial({color:hex,roughness:.87}));
   return surfaces.get(hex);
 }
-let warningInk;
-function warningSign(){
-  if(!warningInk){
-    const canvas=document.createElement('canvas');
-    canvas.width=256;canvas.height=320;
-    const context=canvas.getContext('2d');
-    context.fillStyle='#f7d75c';context.fillRect(0,0,256,320);
-    context.strokeStyle='#283026';context.lineWidth=12;context.strokeRect(8,8,240,304);
-    context.textAlign='center';context.fillStyle='#252b24';context.font='bold 64px sans-serif';
-    context.fillText('SLOW',128,93);
-    context.fillRect(32,118,192,6);
-    context.font='bold 38px sans-serif';
-    context.fillText('CHILDREN',128,189,203);context.fillText('AT PLAY',128,241);
-    const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
-    warningInk=new T.MeshBasicMaterial({map});
-  }
+function warningFigure(){
   const sign=new T.Group();
-  sign.name='Children at play sign';
-  for(const side of [-1,1]){
-    const frame=new T.Mesh(new T.BoxGeometry(.54,.81,.044),surface(0xdeaa34));
-    frame.position.set(0,.40,side*.085);frame.rotation.x=side*.21;sign.add(frame);
-    const face=new T.Mesh(new T.PlaneGeometry(.51,.72),warningInk);
-    face.rotation.y=side===1?0:Math.PI;
-    face.position.z=side*.024;frame.add(face);
+  sign.name='Slow Down flag figure';
+  const plastic=new T.MeshStandardMaterial({color:0xa6db22,roughness:.44});
+  const body=new T.Shape();
+  body.moveTo(-.24,.022);
+  body.quadraticCurveTo(-.28,.023,-.24,.073);
+  body.quadraticCurveTo(-.207,.18,-.13,.29);
+  body.lineTo(-.113,.435);
+  body.quadraticCurveTo(-.325,.426,-.315,.49);
+  body.quadraticCurveTo(-.314,.55,-.234,.533);
+  body.lineTo(-.096,.514);
+  body.quadraticCurveTo(-.04,.59,.045,.579);
+  body.quadraticCurveTo(.196,.573,.163,.427);
+  body.quadraticCurveTo(.112,.364,.138,.283);
+  body.quadraticCurveTo(.201,.174,.208,.089);
+  body.quadraticCurveTo(.279,.078,.254,.031);
+  body.quadraticCurveTo(.22,.014,.143,.025);
+  body.quadraticCurveTo(.104,.031,.096,.078);
+  body.quadraticCurveTo(.062,.199,-.01,.234);
+  body.quadraticCurveTo(-.059,.205,-.126,.077);
+  body.quadraticCurveTo(-.136,.023,-.171,.022);
+  body.closePath();
+  const mold=new T.ExtrudeGeometry(body,{depth:.082,bevelThickness:.022,bevelSize:.020,bevelSegments:3,curveSegments:8});
+  mold.translate(0,0,-.041);
+  sign.add(new T.Mesh(mold,plastic));
+
+  function moldedPart(material,x,y,z,w,h,d){
+    const part=new T.Mesh(sphere,material);
+    part.position.set(x,y,z);part.scale.set(w,h,d);sign.add(part);
+    return part;
   }
+  const red=surface(0xe33326),ink=surface(0x263622);
+  moldedPart(plastic,.016,.667,0,.113,.112,.078);
+  moldedPart(plastic,-.084,.654,0,.035,.030,.062);
+  moldedPart(red,.027,.756,0,.112,.040,.080);
+  moldedPart(red,-.039,.741,0,.137,.016,.077).rotation.z=.12;
+  for(const [x,z] of [[-.203,-.018],[.189,.012]]){
+    moldedPart(plastic,x,.037,z,.075,.034,.084);
+  }
+
+  const canvas=document.createElement('canvas');
+  canvas.width=256;canvas.height=128;
+  const context=canvas.getContext('2d');
+  context.fillStyle='#e53a21';context.fillRect(30,14,196,14);
+  context.textAlign='center';context.fillStyle='#1c291a';context.font='900 76px sans-serif';
+  context.fillText('SLOW!',128,111,248);
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+  const lettering=new T.MeshStandardMaterial({map,alphaTest:.45,roughness:.6});
+  for(const side of [-1,1]){
+    moldedPart(ink,-.033,.695,side*.071,.012,.016,.007);
+    const face=new T.Mesh(new T.PlaneGeometry(.235,.118),lettering);
+    face.rotation.y=side===1?0:Math.PI;
+    face.position.set(.002,.337,side*.065);sign.add(face);
+  }
+
+  const hand=new T.Vector3(-.266,.485,.016),mast=new T.Vector3(-.518,1.111,.016);
+  const poleLength=hand.distanceTo(mast);
+  const pole=new T.Mesh(new T.CylinderGeometry(.011,.013,poleLength,8),surface(0xf1e7cb));
+  pole.position.copy(hand).lerp(mast,.5);
+  pole.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),mast.clone().sub(hand).normalize());
+  sign.add(pole);
+  const pennant=new T.Shape();
+  pennant.moveTo(mast.x,mast.y);
+  pennant.lineTo(-.750,.908);
+  pennant.quadraticCurveTo(-.584,.957,-.446,.934);
+  pennant.closePath();
+  const flag=new T.Mesh(new T.ShapeGeometry(pennant),new T.MeshStandardMaterial({color:0xff6216,side:T.DoubleSide,roughness:.78}));
+  flag.position.z=mast.z;sign.add(flag);
   return sign;
 }
 function wheelieBin(){
@@ -52,7 +96,7 @@ function wheelieBin(){
 }
 export function makeDepartureProps(curbZ,sidewalkY){
   return [
-    {kind:'sign',group:warningSign(),x:4.25,z:curbZ+.27,radius:.23},
+    {kind:'sign',group:warningFigure(),x:4.25,z:curbZ+.18,radius:.25},
     {kind:'bin',group:wheelieBin(),x:5.95,z:curbZ+.31,radius:.24},
   ].map(prop=>{
     prop.group.position.set(prop.x,sidewalkY,prop.z);
