@@ -2,6 +2,9 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {fasciaArt,grilles} from './vehicle-art.mjs';
 
+// Build each vehicle around its length, wheelbase, width and height, with
+// model-specific body and trim details. Capture hood faces while meshing
+// them so the real rendered hood is also the input to the sightline.
 // Each pair locates the lower and upper end of a window pillar, measured as
 // a fraction of the body length from the bumper. A is relative to the cowl.
 // The intervening panes define the greenhouse, including the pickup backlight
@@ -64,7 +67,8 @@ function grid(parent,mat,cols,rows,at,triangles) {
   }
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  g.setIndex(idx);g.computeVertexNormals();parent.add(new T.Mesh(g,mat));
+  g.setIndex(idx);g.computeVertexNormals();
+  const mesh=new T.Mesh(g,mat);parent.add(mesh);return mesh;
 }
 function tube(parent,points,mat,r=.01) {
   const curve=new T.CatmullRomCurve3(points);
@@ -127,7 +131,7 @@ function batchOpaque(group) {
   }
 }
 
-export function buildCoachwork(p,sizes,style,paint,hoodFaces) {
+export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHeight) {
   const g=new T.Group(),k=profiles[p.name],inch=.0254;
   g.userData.wheels=[];
   const W=p.width*inch/2,L=Math.max(p.length*inch,sizes.length+.85);
@@ -252,11 +256,16 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces) {
     if(style.lamps!=='round')lightPath([[.944,.822],[.945,.872]],amber,.007);
   }
   function windowBottom(d,s){return vec(s*topWidth(d),waist(d)-.025,zAt(d,1));}
-  const A=q,Ar=Math.min(B-.025,q+k.a);
+  const A=q;
+  const noseDrop=sedan||van?.09:style.grille==='slots'?.033:.059;
+  const eyeBand=clamp((topEye-sizes.hoodRear)/(H-noseDrop-.038-sizes.hoodRear),.15,1);
+  const availableRun=sizes.setback-hood;
+  // The raked glass needs space in front of the highest seated eye.
+  const rake=availableRun>.15?Math.min(k.a,Math.max(.026,(availableRun-.14)/(L*eyeBand))):k.a;
+  const Ar=Math.min(B-.025,q+rake);
   const Br=Math.max(Ar+.025,k.b[1]),Cr=C?Math.max(Br+.055,k.c[1]):null;
   const Dr=Math.min(end-.009,Math.max((Cr??Br)+.035,k.d[1]));
   const endDrop=sedan?.136:van?.099:pickup?.026:style.grille==='cascade'||style.tail==='pillar'?.105:.054;
-  const noseDrop=sedan||van?.09:style.grille==='slots'?.033:.059;
   const top=d=>curve([[Ar,H-noseDrop],[mix(Ar,Br,.45),H-noseDrop*.27],[Br,H],
     [Cr??(Br+Dr)/2,H-endDrop*.14],[Dr,H-endDrop]],d/L);
   const upper=(d,s)=>vec(s*W*k.roof*curve([[Ar,crown[0]],[Br,crown[1]],[Cr??(Br+Dr)/2,crown[2]],[Dr,crown[3]]],d/L),top(d)-.038,-d);
@@ -339,7 +348,8 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces) {
     return vec(s*mix(lo.x,hi.x,t),mix(waist(base*L),hi.y,t)+.019*(1-s*s),
       mix(zAt(base*L,s),-cap*L,t)+(cap>base?1:-1)*.039*(1-s*s)*Math.sin(Math.PI*t));
   }
-  grid(g,clearGlass,18,8,(u,t)=>across(A,Ar,u,t));
+  g.userData.windshield=grid(g,clearGlass,18,8,(u,t)=>across(A,Ar,u,t));
+  g.userData.mirrorAnchor=across(A,Ar,.5,.87);
   grid(g,paint,28,12,(u,t)=>across(end,Dr,u,t));
   const backGlass=(u,t)=>{
     const z=.032+.91*t, margin=(sedan?.091:pickup?.05:.065)+.014*Math.abs(2*t-1)**5;

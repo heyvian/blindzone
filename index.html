@@ -35,7 +35,7 @@
     <section id="roundIntro" class="round-screen" aria-labelledby="roundIntroTitle" hidden>
       <div class="round-card">
         <h3 id="roundIntroTitle">How many can play unseen?</h3>
-        <p>Place the next child in the green wedge. Change pose or rotate to make room. Try a combo when two children can share a toy.</p>
+        <p>Place the next child in the green wedge. Change pose or rotate to make room. Children can fit closer when they share a toy.</p>
         <div class="row"><button id="startRound" class="primary">Start round</button><button id="startDemo">Watch auto-fill</button></div>
       </div>
     </section>
@@ -51,6 +51,11 @@
     <span class="cross" id="cross" hidden aria-hidden="true"></span>
     <button id="placement" class="primary" hidden></button>
   </div>
+  <div class="touch-tools" id="touchTools" hidden role="group" aria-label="Touch placement">
+    <button data-stance aria-label="Change pose">Pose</button>
+    <button data-rotate aria-label="Rotate child 90 degrees">Rotate</button>
+    <button id="touchPlace" class="primary" disabled>Place</button>
+  </div>
   <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
   <div class="dock">
     <div class="round-tools">
@@ -58,7 +63,7 @@
         <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-rotate>Rotate <kbd>Q</kbd></button></div>
       </div>
     </div>
-    <div class="actions"><button data-combo>Set up a combo</button><button data-pack>Find a move</button><button data-finish class="primary">Ready to go</button><button data-reset class="quiet">Restart</button></div>
+    <div class="actions"><button data-pack>Find a move</button><button data-combo hidden>Find playgroup</button><button data-finish class="primary">Ready to go</button><button data-reset class="quiet">Restart</button></div>
     <p id="status" role="status">Aim the ghost and tap the pavement to place.</p>
     <div class="result" id="resultBox" hidden>
       <p id="tally" hidden></p>
@@ -68,7 +73,7 @@
       <button id="replayEnding" hidden>Replay ending</button>
       <a href="#evidence">The real story ↘</a>
     </div>
-    <details><summary>Controls &amp; playgroups</summary><p>Point at the pavement to aim. Tap to place or press Space while the scene is focused. Use R to change pose, Q to rotate, and the mouse wheel to zoom. Drag outside the wedge to orbit. In Driver’s view, drag to look around from the seat.</p><p>Fit each child from the queue around the obstacles. Aim beside a playmate to start a combo, or choose Find a move for a hint. The round ends when there’s nowhere for the current child to fit or you press Ready to go.</p><p>The potential shown at the end is the best score found by two practice runs with the same queue and setup, or your score if it was higher.</p></details>
+    <details><summary>Controls &amp; playgroups</summary><p>On touch, tap or drag to aim, then lift your finger. Use Pose and Rotate with the ghost in place, then tap Place. Pinch the 3D scene to zoom and drag outside the wedge to orbit.</p><p>With a mouse, point at the pavement and click to place, or press Space while the scene is focused. Use R to change pose, Q to rotate, and the wheel to zoom. In Driver’s view, drag to look around from the seat.</p><p><strong>Find a move</strong> checks poses, rotations, and ways to share toys. It shows a ghost you can place or leave. <strong>Find playgroup</strong> looks for a child already on the ground who can share a toy with the next child. You can also aim beside a playmate yourself.</p><p>The round ends when the next child runs out of moves or you press Ready to go. The potential shown at the end is the best score found by two practice runs with the same queue and setup, or your score if it was higher.</p></details>
   </div>
 </section>
 <aside class="panel" aria-label="Vehicle setup">
@@ -114,7 +119,7 @@
   <div class="ar-score"><output id="xrScore">0</output> children hidden<span id="xrSpeech" hidden></span></div>
   <span class="cross" aria-hidden="true"></span>
   <div class="ar-controls"><p id="xrStatus" role="status"></p><strong id="xrNext"></strong><small id="xrQueue"></small><span id="xrComboHint" hidden></span>
-    <div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-combo>Find combo</button><button data-pack>Find a move</button><button data-stance>Change pose</button><button data-rotate>Rotate</button><button data-auto>Auto-fill wedge</button><button data-finish>Ready to go</button><button id="exit">Exit AR</button></div>
+    <div class="row"><button id="xrTap" class="primary">Mark bumper</button><button data-pack>Find a move</button><button data-combo hidden>Find playgroup</button><button data-stance>Change pose</button><button data-rotate>Rotate</button><button data-auto>Auto-fill wedge</button><button data-finish>Ready to go</button><button id="exit">Exit AR</button></div>
     <p id="xrTally" hidden></p><p id="xrPotential" hidden></p><a id="xrResearch" href="https://www.iihs.org/research-areas/bibliography/ref/2336" target="_blank" rel="noopener" hidden>Read the visibility study ↗</a>
   </div>
 </div>

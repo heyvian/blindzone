@@ -63,8 +63,11 @@ function animal(kind,variant){
   return {group,animate};
 }
 
+// A seeded handful of small pets and toys changes the placement puzzle each
+// round. A retry preserves this layout. The inflatable pool stays in the yard
+// dressing because its footprint would dominate the playable strip.
 export function makeStreetProps({width,length,ceiling,rng=Math.random}){
-  const kinds=['dog','cat','ball','truck','blocks','bucket','scooter','trike','wagon','pool'];
+  const kinds=['dog','cat','ball','truck','blocks','bucket','scooter','trike','wagon'];
   const choice=items=>items[Math.floor(rng()*items.length)];
   const results=[];
   const count=choice([1,1,2,2,2,3]);

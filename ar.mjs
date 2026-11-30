@@ -13,6 +13,11 @@ import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {makeStreetProps} from './street-props.mjs';
 import {createDeparture} from './departure.mjs';
 
+// The player stages the scene, then takes the driver's seat to see the same
+// space from a fixed eye point. The toy-like ending delivers the satire.
+// All 3D modes share a metric coordinate system: the front of the hood is Z=0,
+// positive Z is forward, and the pavement is Y=0. Keep visual effects out of
+// that geometry so they cannot change which children count as hidden.
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
@@ -31,6 +36,8 @@ const searchStep = .125;
 const probe = inch(29);
 const sizes = {};
 const eyeAdjustment={easy:-2.5,medium:0,hard:2.5};
+const driverPitch=T.MathUtils.degToRad(-12);
+const driverVerticalFov=70,driverHorizontalFov=100;
 let baselineEye=0;
 let parked = [], nextPerson, queue = [], pose = 0, facing = 0, tally = false, driver = false;
 let crowdSeed=0, layoutSeed=0, nextInCrowd;
@@ -66,6 +73,10 @@ const sun = new T.DirectionalLight(0xffffff,2);
 sun.position.set(5,10,4);
 scene.add(sun);
 const screen = $('screen');
+const stage=screen.closest('.stage');
+const touchDefault=window.matchMedia('(pointer: coarse)');
+let touchInput=touchDefault.matches;
+let aimedTarget=null;
 const camera = new T.PerspectiveCamera(49,1,.04,180);
 let renderer;
 try {
@@ -93,7 +104,11 @@ const bumperTrim=material(0x283138);
 
 const tanSeat=material(0x9f7350),clothSeat=material(0x484b50),dashMaterial=material(0x22262c);
 const displayMaterial=material(0x48788d,{emissive:0x183348,emissiveIntensity:.53});
-const driverClothes=material(0x447784);
+const driverClothes=material(0x253b59);
+const workStripe=material(0xe4c550),reflectiveTape=material(0xbfc8c5,{metalness:.25,roughness:.43});
+const capFabric=material(0x374c58),capPatch=material(0xd7b574);
+const interiorGlass=new T.MeshPhysicalMaterial({color:0xb8d3d8,roughness:.15,
+  transparent:true,opacity:.08,depthWrite:false,side:T.DoubleSide});
 const rubber = material(0x172027);
 const wedgeSurface=new T.MeshBasicMaterial({color:0xb7efab,transparent:true,opacity:.20,depthWrite:false,side:T.DoubleSide});
 const wedgeEdge=new T.LineBasicMaterial({color:0xc9f6ba,transparent:true,opacity:.51,depthWrite:false});
@@ -130,6 +145,8 @@ function eye() { return v(sizes.offset,sizes.eyeHeight,-sizes.setback); }
 function footprint(piece,turn=0) {
   return turn%2 ? [piece.depth,piece.radius] : [piece.radius,piece.depth];
 }
+// Test the entire posed body, including hair, against the wedge. The stored
+// support values make this affordable for repeated move and combo searches.
 function fits(target,piece) {
   const {x,z,base,turn=0}=target;
   const hull=piece.envelopes[turn];
@@ -170,6 +187,8 @@ function free(target,piece,ignore) {
       Math.abs(a.z-b.z)<a.d+b.d-.009));
   });
 }
+// Run the simpler floor/obstacle test only after testing the sightline. An open
+// spot and a hidden spot are different pieces of feedback for the player.
 function candidate(target,piece,ignore) {
   if(target.actors)return allowed(target.actors);
   return fits(target,piece) && free(target,piece,ignore);
@@ -257,6 +276,9 @@ function retargetHands(actor,targets){
   updated.parts=solidParts(updated.target,updated.piece);
   return updated;
 }
+// A playgroup earns space by bringing grounded bodies and hands to one prop.
+// Try several natural orientations and poses, and accept only arrangements
+// that actually clear the wedge, obstacles, and every other child's geometry.
 function buildPlaygroup(host,piece){
   const old=host.playgroup;
   if(old && (old.kind!=='play'||old.members.length>=3))return null;
@@ -384,7 +406,10 @@ $('difficulty').onchange=()=>{
 
 function buildVehicle() {
   hoodFaces=[];
-  coachwork=buildCoachwork(profile,sizes,exterior[profile.name],paint,hoodFaces);
+  coachwork=buildCoachwork(profile,sizes,exterior[profile.name],paint,hoodFaces,
+    Math.max(sizes.eyeHeight,baselineEye+inch(eyeAdjustment.hard)));
+  const glass=coachwork.userData.windshield;
+  glass.userData.exteriorMaterial=glass.material;
   model.add(coachwork);
 }
 
@@ -409,6 +434,9 @@ function showVehicleData() {
 const displayDepth = 9;
 let forwardSlope = -Infinity;
 
+// Stretch the steepest ray from the seated eye across a straight strip as wide
+// as the hood. The game is about the frontal blind area; side visibility and
+// head turns do not enter the placement score.
 function drawWedge() {
   const origin=eye();
   forwardSlope=-Infinity;
@@ -509,6 +537,8 @@ function contours(groups) {
     cutLine.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
   }
 }
+// Give the same immediate feedback in every view. Outline only the exposed
+// silhouette at the boundary so interior parts do not produce a wireframe.
 function showVisibility(preview=null,canPlace=true,previewVisible=false) {
   const visible=visiblePlaced.length>0 || previewVisible;
   const signal=$('visibility');
@@ -523,11 +553,13 @@ function showVisibility(preview=null,canPlace=true,previewVisible=false) {
   contours(driver?[]:groups);
 }
 
+// Dress the fixed, seated eye with recognizable cockpit geometry. Keep the
+// wheel and dash below the view over the hood and anchor the mirror to the
+// windshield so different presets do not share a floating mirror location.
 function buildCabin() {
   clear(driverAvatar);
   const origin=eye();
   const width=inch(profile.width);
-  const roof=inch(profile.height);
   const cowl=-sizes.length;
   const seatX=T.MathUtils.clamp(Math.abs(origin.x),width*.19,width*.29);
   const leather=profile.name.includes('Escalade')?tanSeat:clothSeat;
@@ -589,31 +621,39 @@ function buildCabin() {
     model.add(gauge);
     box(model,.004,.029,.004,gauge.position.x,clusterY+.003,gauge.position.z-.004,tailLamp).rotation.z=sign*.63;
   }
-  if(roof-dashTop>.34) {
-    const windshieldRun=inch(profile.length)*(profile.body==='van'||profile.body==='sedan'?.16:.12);
-    box(model,.185,.055,.026,0,sizes.hoodRear+(roof-sizes.hoodRear)*.73-.05,cowl-windshieldRun*.85,rubber);
-  }
+  const mirror=coachwork.userData.mirrorAnchor;
+  box(model,.185,.054,.027,mirror.x,mirror.y-.037,mirror.z-.071,rubber);
 
   calmFace=new T.Group();
   shockedFace=new T.Group();
   driverHead=new T.Group();
   driverAvatar.add(driverHead);
   driverHead.add(calmFace,shockedFace);
-  const r=.117,headAt=v(origin.x,origin.y-r*.09,origin.z-r*.829);
+  const r=.117,headAt=v(origin.x,origin.y+r*.115,origin.z-r*.66);
   bodyPart(driverAvatar,{kind:'jersey',point:v(origin.x,origin.y-.365,origin.z-.083),
     half:v(.211,.258,.133),material:driverClothes},2);
-  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.151,headAt.z,.10,.162,.101);
+  roundedPart(driverAvatar,skins[1],origin.x,origin.y-.151,headAt.z,.10,.162,.101);
   driverHead.position.copy(headAt);
-  bodyPart(driverHead,{kind:'head',point:v(),half:v(r*.84,r,r*.84),material:skins[2]});
   driverEyes=[[calmFace,'neutral'],[shockedFace,'shocked']].map(([group,expression])=>
-    faceFeatures(group,{r,style:0,hair:hairs[2],skin:skins[2],eyeColor:1,expression,adult:true}));
+    faceFeatures(group,{r,style:0,hair:hairs[2],skin:skins[1],eyeColor:1,expression,adult:true}));
+  roundedPart(driverHead,capFabric,0,r*.75,-r*.075,r*1.94,r*.80,r*1.89);
+  roundedPart(driverHead,capFabric,0,r*.63,r*.90,r*1.62,r*.077,r*1.19).rotation.x=.13;
+  box(driverHead,r*.46,r*.21,r*.048,0,r*.84,r*.823,capPatch).rotation.x=-.13;
+  for(const x of [-1,1]){
+    const stripeX=origin.x+x*.121;
+    box(driverAvatar,.045,.228,.013,stripeX,origin.y-.322,origin.z+.036,workStripe).rotation.z=x*.20;
+    box(driverAvatar,.012,.220,.013,stripeX,origin.y-.322,origin.z+.044,reflectiveTape).rotation.z=x*.20;
+  }
   for(const sign of [-1,1]) {
     const shoulder=v(origin.x+sign*.173,origin.y-.245,origin.z-.071);
     const elbow=v(origin.x+sign*.195,origin.y-.431,origin.z+.104);
     const hand=v(origin.x+sign*.144,wheelY+.044,wheelZ-.016);
     driverLimb(shoulder,elbow,driverClothes,.067);
-    driverLimb(elbow,hand,skins[2],.049);
-    roundedPart(driverAvatar,skins[2],hand.x,hand.y,hand.z,.079,.069,.058);
+    driverLimb(elbow,elbow.clone().lerp(hand,.84),driverClothes,.054);
+    driverLimb(elbow.clone().lerp(hand,.78),hand,skins[1],.046);
+    driverLimb(shoulder.clone().lerp(elbow,.39),shoulder.clone().lerp(elbow,.56),workStripe,.069);
+    driverLimb(shoulder.clone().lerp(elbow,.45),shoulder.clone().lerp(elbow,.50),reflectiveTape,.070);
+    roundedPart(driverAvatar,skins[1],hand.x,hand.y,hand.z,.079,.069,.058);
     const hip=v(origin.x+sign*.105,seatBase+.067,seatsZ+.054);
     const knee=v(origin.x+sign*.116,seatBase+.018,origin.z+.29);
     driverLimb(hip,knee,denim,.074);
@@ -739,6 +779,9 @@ function child(person,pose,role=null){
   if(!entries.has(key))entries.set(key,buildChild(identity,pose,role));
   return entries.get(key);
 }
+// The age chooses a representative stature. Build, hair, clothing and play
+// style vary independently, and every posture reuses that body's limb lengths.
+// The same component layout drives the render, collision and ghost silhouette.
 function buildChild(person,pose,role) {
   const {age,cm,width}=types[person.type];
   const tall=cm/100, w=ft(width)*(person.build??1);
@@ -755,7 +798,7 @@ function buildChild(person,pose,role) {
     ? {back:stance[0]+(variant-1)*5,thigh:stance[1]+(variant-1)*3,
       shin:stance[2]-(variant-1)*2,spread:.29+variant*.11,fold:.13}
     : [standingVariants,null,sittingVariants,bellyVariants,backVariants][pose][variant];
-  if(pose===3)config={...config,back:[75,82,78][variant],thigh:272,shin:267};
+  if(pose===3)config={...config,back:[75,82,78][variant],thigh:270};
   if(role?.kind==='helper' && pose===2)config={...sittingVariants[role.fold??1],back:32};
   if(role?.kind==='host' && pose===2)config={...sittingVariants[0],back:18,spread:1.00};
   const bucket=prop==='bucket'?{x:(variant-1)*w*.17,z:0,radius:Math.min(.115,.083+tall*.018),
@@ -789,9 +832,8 @@ function buildChild(person,pose,role) {
   limb(shirt,hip,shoulder,upperWidth*.37,torsoDepth*.245,'jersey');
   orb(pants,hip,hipWidth*.293,tall*.055,torsoDepth*.21,'pelvis');
   limb(skin,shoulder,head,headRadius*.34,headRadius*.36);
-  orb(skin,head,headRadius*.84,headRadius,headRadius*.84,'head',{pitch:headPitch,yaw:headYaw});
-  orb(hair,headPoint(0,headRadius*.34,-headRadius*.08),headRadius*.90,headRadius*.77,headRadius*.90,'hairHull',{proxy:true});
-  orb(skin,headPoint(0,-headRadius*.157,headRadius*.89),headRadius*.118,headRadius*.09,headRadius*.105,'nose',{proxy:true});
+  orb(skin,head,headRadius*.98,headRadius*1.08,headRadius*.97,'head',{pitch:headPitch,yaw:headYaw,proxy:true});
+  orb(hair,headPoint(0,headRadius*.34,-headRadius*.08),headRadius*.90,headRadius*.82,headRadius*.90,'hairHull',{proxy:true});
   for(const [x,y,z,rx,ry,rz] of hairLocks(person.hairStyle)){
     orb(hair,headPoint(x*headRadius,y*headRadius,z*headRadius),
       rx*headRadius,ry*headRadius,rz*headRadius,'braid',{proxy:true,pitch:headPitch,yaw:headYaw});
@@ -801,8 +843,15 @@ function buildChild(person,pose,role) {
   if(bucket)bucket.z=propZ;
   for(const side of [-1,1]) {
     const thigh=v(side*hipWidth*.145,hip.y,hip.z);
-    const knee=extend(thigh,tall*.208,config.thigh,side*config.spread);
-    const ankle=extend(knee,tall*.206,config.shin,-side*(config.fold??0));
+    // From the belly, the thighs open outward and the sneakers extend behind
+    // the ankles with the soles up. One relaxed bent knee adds asymmetry.
+    const prone=pose===3;
+    const curl=prone&&variant!==0&&side===(variant===1?1:-1);
+    const shin=prone?(curl?317:269):config.shin;
+    const legYaw=prone?-side*(.12+.065*variant):side*config.spread;
+    const shinYaw=prone?-side*(curl?.30:.12):-side*(config.fold??0);
+    const knee=extend(thigh,tall*.208,config.thigh+(prone&&curl?5:0),legYaw);
+    const ankle=extend(knee,tall*.206,shin,shinYaw);
     if(person.shorts){
       const hem=thigh.clone().lerp(knee,.77);
       limb(pants,thigh,hem,w*.157,w*.168,'thigh',{denim:true});
@@ -813,8 +862,8 @@ function buildChild(person,pose,role) {
     const flatLegs=pose===4||config.label==='sitting with legs out';
     const kneeling=config.label==='kneeling';
     const crossLegs=config.label==='sitting cross-legged';
-    const pitch=flatLegs?-.99-side*.055:crossLegs?-.22:kneeling?.32:0;
-    const yaw=pose===3||kneeling?Math.PI+side*.12:
+    const pitch=prone?Math.PI+(curl?.54:-.08):flatLegs?-.99-side*.055:crossLegs?-.22:kneeling?.32:0;
+    const yaw=prone?shinYaw:kneeling?Math.PI+side*.12:
       crossLegs?Math.atan2(ankle.x-knee.x,ankle.z-knee.z):side*.11;
     const collar=v(0,tall*.024,-tall*.031).applyAxisAngle(v(1,0,0),pitch).applyAxisAngle(v(0,1,0),yaw);
     feet.push({point:ankle.clone().sub(collar),ankle,pitch,yaw});
@@ -873,7 +922,8 @@ function buildChild(person,pose,role) {
     orb(skin,wrist.clone().add(v(-side*w*.068,0,tall*.008)),w*.032,tall*.012,w*.036,'thumb');
     arms.push({start:armStart,end:components.length,socket,elbow,wrist,side});
     wrists.push(wrist);
-    orb(skin,headPoint(side*headRadius*.82,0,0),headRadius*.16,headRadius*.23,headRadius*.15,'ear');
+    orb(skin,headPoint(side*headRadius*.80,-headRadius*.24,-headRadius*.13),
+      headRadius*.16,headRadius*.23,headRadius*.15,'ear',{proxy:true});
   }
   for(const {point,ankle,pitch,yaw} of feet){
     orb(person.shorts?skin:pants,ankle,w*.074,tall*.026,w*.076,'ankle');
@@ -924,14 +974,15 @@ function makeKid(piece,expression='neutral') {
     mesh.visible=!part.proxy;
     mesh.userData.silhouette=part.kind??true;
     if(part.kind==='head'||part.kind==='ear')mesh.userData.channel='head';
-    if(active&&index>=active.start+3&&index<active.end)mesh.userData.channel='hand';
+    if(active&&index>=active.start&&index<active.end)mesh.userData.channel=index<active.start+3?'upper':'hand';
   }
   const face=new T.Group();face.position.copy(piece.head);face.rotation.set(piece.headPitch,piece.headYaw,0,'YXZ');
   face.userData.channel='head';
   rig.add(face);
+  group.userData.speechMouth=face;
   const eyes=faceFeatures(face,{r:piece.headRadius,style:piece.hairStyle,eyeColor:piece.eyeColor,
     skin:skins[piece.palette],hair:hairs[piece.hairColor??piece.palette],expression,
-    glasses:piece.glasses,features:piece.features});
+    glasses:piece.glasses,features:piece.features,type:piece.type});
   group.userData.eyes=eyes;
   eyes.userData.channel='eyes';
   group.userData.rig=rig;
@@ -998,6 +1049,8 @@ function shuffle(items,rng=Math.random) {
   }
   return items;
 }
+// Deal a stable but shuffled lineup to demand the same sort of planning as a
+// block-packing game. A same-lineup retry reuses this stream and its obstacles.
 function crowd(seed) {
   let deck=[];
   const recent=[];
@@ -1027,12 +1080,13 @@ function dealChild() {
 function showQueue() {
   $('queuePanel').hidden=$('xrQueue').hidden=tally;
   if(tally)return;
-  $('queue').replaceChildren(...queue.map(child=>{
+  $('queue').replaceChildren(...queue.map((child,index)=>{
     const item=document.createElement('li');
     const portrait=document.createElement('span');
     const name=document.createElement('span');
     const age=document.createElement('span');
     const years=types[child.type].age;
+    if(index===0)item.setAttribute('aria-label',child.nickname+', '+years+' years old, next to place');
     portrait.className='queue-portrait';
     portrait.setAttribute('aria-hidden','true');
     for(const [key,material] of [
@@ -1057,11 +1111,16 @@ function roundedPart(group,mat,x,y,z,w,h,d) {
   group.add(mesh);
   return mesh;
 }
+// Batch the static body by material while keeping head and arm joints free
+// to move. This keeps a driveway full of detailed children practical to draw.
 function mergeAvatar(avatar,piece) {
   avatar.updateMatrixWorld(true);
   const {arm,eyes,prop,rig,rotor,foam}=avatar.userData;
   const pivots={head:rig.localToWorld(piece.head.clone()),eyes:eyes.getWorldPosition(v())};
-  if(arm)pivots.hand=rig.localToWorld(arm.elbow.clone());
+  if(arm){
+    pivots.upper=rig.localToWorld(arm.socket.clone());
+    pivots.hand=rig.localToWorld(arm.elbow.clone());
+  }
   if(prop?.userData.channel==='toy')pivots.toy=prop.getWorldPosition(v());
   if(rotor)pivots.spin=rotor.getWorldPosition(v());
   if(foam)pivots.foam=foam.getWorldPosition(v());
@@ -1084,6 +1143,7 @@ function mergeAvatar(avatar,piece) {
   avatar.clear();
   delete avatar.userData.rig;delete avatar.userData.eyes;
   delete avatar.userData.arm;delete avatar.userData.prop;delete avatar.userData.rotor;delete avatar.userData.foam;
+  delete avatar.userData.speechMouth;
   const motion={};
   for(const [key,pivot] of Object.entries(pivots)){
     const group=new T.Group();
@@ -1107,6 +1167,11 @@ function mergeAvatar(avatar,piece) {
   }
   motion.toyZ=motion.toy?.position.z??0;
   motion.foamRest=motion.foam?.position.clone();
+  if(arm){
+    const shoulder=pivots.upper,elbow=pivots.hand,wrist=arm.wrist.clone().multiplyScalar(piece.scale)
+      .add(v(0,-piece.bottom*piece.scale,-piece.center*piece.scale));
+    motion.arm={shoulder,elbow,wrist,upper:elbow.clone().sub(shoulder),lower:wrist.clone().sub(elbow)};
+  }
   avatar.userData.motion=motion;
   return avatar;
 }
@@ -1137,22 +1202,29 @@ const shadeContext=shadeCanvas.getContext('2d'),fade=shadeContext.createRadialGr
 fade.addColorStop(0,'rgba(27,36,30,.35)');fade.addColorStop(.53,'rgba(27,36,30,.20)');fade.addColorStop(1,'rgba(27,36,30,0)');
 shadeContext.fillStyle=fade;shadeContext.fillRect(0,0,64,64);
 const groundShade=new T.MeshBasicMaterial({map:new T.CanvasTexture(shadeCanvas),transparent:true,depthWrite:false});
-const ghostMaterials=new Map();
+const ghostMaterials=new Map(),activeGhostMaterials=new Map();
 let hovered=null;
 const groupPreview=new T.Group();
 root.add(groupPreview);
 let shownPlan=null;
-function ghostKid(piece,expression='neutral') {
+function ghostKid(piece,expression='neutral',active=false) {
   const preview=makeKid(piece,expression);
+  const materials=active?activeGhostMaterials:ghostMaterials;
+  const used=new Set();
   preview.traverse(mesh=>{
     if(!mesh.material)return;
-    if(!ghostMaterials.has(mesh.material)){
+    if(!materials.has(mesh.material)){
       const mat=mesh.material.clone();
       Object.assign(mat,{transparent:true,opacity:.58,depthWrite:false});
-      ghostMaterials.set(mesh.material,mat);
+      materials.set(mesh.material,mat);
     }
-    mesh.material=ghostMaterials.get(mesh.material);mesh.renderOrder=6;
+    mesh.material=materials.get(mesh.material);mesh.renderOrder=6;
+    if(active)used.add(mesh.material);
   });
+  if(active){
+    preview.userData.pulseMaterials=used;
+    preview.userData.headRadius=piece.headRadius;
+  }
   return preview;
 }
 function refreshCarry(plan=null) {
@@ -1167,7 +1239,7 @@ function refreshCarry(plan=null) {
       ghost.rotation.y=a.target.turn*Math.PI/2;groupPreview.add(ghost);
     }
   }
-  carry.add(ghostKid(plan?.piece??current(),plan?'laughing':'neutral'));
+  carry.add(ghostKid(plan?.piece??current(),plan?'laughing':'neutral',true));
 }
 function groundPoint(x,y) {
   pointerRay(x,y);
@@ -1206,40 +1278,51 @@ function findCombo(piece) {
   return null;
 }
 function previewCombo() {
-  if(!roundInPlay()||auto||moveCheck||tally||driver||!root.visible)return;
+  if(!parked.length||!roundInPlay()||auto||moveCheck||tally||driver||!root.visible)return;
   endGesture();
-  if(suggestedTarget){
+  if(suggestedTarget?.actors){
     commitPlacement(suggestedTarget,suggestedTarget.piece??current());aim(null);return;
   }
-  if(!parked.length){
-    pose=3;refreshCarry();
-    const p=current();
-    const first=flatTarget(0,p.depth+.04);
-    suggestedTarget=candidate(first,p)?first:nearestSpace(p,true);
-    if(!suggestedTarget){say('There is no room for this child lying down in this setup.');refresh();return;}
-    say('Place the first child near the hood, then choose Find combo to bring in a playmate.');
-  }else{
-    suggestedTarget=findCombo(current());
-    if(!suggestedTarget){say('This child could not tuck into the existing groups here. Try a smaller child or start a group nearer the hood.');return;}
-    if(mode==='3d'){
-      const actors=suggestedTarget.actors;
-      const x=actors.reduce((n,a)=>n+a.target.x,0)/actors.length;
-      const z=actors.reduce((n,a)=>n+a.target.z,0)/actors.length;
-      const height=Math.max(...actors.map(a=>a.target.base+a.piece.height));
-      const extent=Math.max(...actors.map(a=>Math.hypot(a.target.x-x,a.target.z-z)+Math.max(a.piece.depth,a.piece.radius)));
-      groupFocus={x,z,y:height*.46,distance:Math.max(2.1,height*2.1,extent*3.4)};
-      setView();
-    }
-    say('Previewing '+suggestedTarget.title+'. Both poses show where the children will fit. Select Place combo to keep it.');
+  const search=[current(),child(nextPerson,2),child(nextPerson,3)];
+  for(const piece of new Set(search)){
+    const target=findCombo(piece);
+    if(!target)continue;
+    suggestedTarget=target;
+    frameSuggestion(target);
+    aim(null);refresh();
+    say(target.title+' · '+target.action+' Select Place playgroup to keep it.');
+    return;
   }
-  aim(null);refreshComboControls();
+  say('No shared playgroup fits this child here. Find a move can look for a solo spot.');
+}
+function frameSuggestion(target){
+  if(mode!=='3d')return;
+  const actors=target.actors??[{target,piece:target.piece??current()}];
+  const x=actors.reduce((sum,a)=>sum+a.target.x,0)/actors.length;
+  const z=actors.reduce((sum,a)=>sum+a.target.z,0)/actors.length;
+  const height=Math.max(...actors.map(a=>a.target.base+a.piece.height));
+  const extent=Math.max(...actors.map(a=>Math.hypot(a.target.x-x,a.target.z-z)+Math.max(a.piece.depth,a.piece.radius)));
+  groupFocus={x,z,y:height*.41,distance:Math.max(2.45,height*2.3,extent*3.6)};
+  setView();
 }
 function refreshComboControls() {
   for(const button of document.querySelectorAll('[data-combo]')) {
+    button.hidden=!parked.length;
     button.disabled=Boolean(!roundInPlay() || auto || moveCheck || tally || driver || !root.visible);
-    button.textContent=suggestedTarget?(suggestedTarget.actors?'Place combo':parked.length?'Place here':'Place first child'):parked.length?'Find combo':'Set up a combo';
-    button.setAttribute('aria-pressed',String(Boolean(suggestedTarget)));
+    button.textContent=suggestedTarget?.actors?'Place playgroup':'Find playgroup';
+    button.setAttribute('aria-pressed',String(Boolean(suggestedTarget?.actors)));
   }
+}
+// A touch preview stays on the pavement after the finger lifts. Pose and
+// rotation can be adjusted independently, and only Place commits the preview.
+// Desktop clicking and the immersive AR reticle keep their direct interaction.
+function refreshTouchTools(){
+  const show=touchInput&&roundInPlay()&&!driver&&!tally&&root.visible&&mode!=='xr'&&
+    (mode==='3d'||marks.length===2);
+  $('touchTools').hidden=!show;
+  stage.dataset.touch=String(show);
+  $('touchPlace').disabled=!show||!aimedTarget||Boolean(auto||moveCheck);
+  $('touchPlace').textContent=aimedTarget?.actors?'Place group':'Place';
 }
 
 function aim(point) {
@@ -1247,6 +1330,8 @@ function aim(point) {
   carry.visible=Boolean(roundInPlay()&&(point||suggestedTarget)&&!auto&&!moveCheck&&!tally&&!driver&&root.visible);
   landing.visible=carry.visible;
   if(!carry.visible) {
+    aimedTarget=null;
+    refreshTouchTools();
     if(shownPlan)refreshCarry();
     comboHint(null);
     showVisibility();
@@ -1264,24 +1349,28 @@ function aim(point) {
   landing.position.set(target.x,.017,target.z);
   const hidden=fits(target,piece);
   const valid=plan?true:hidden && free(target,piece);
+  aimedTarget=valid?target:null;
+  refreshTouchTools();
   comboHint(valid?target:null);
   landing.material.color.set(valid?0xc9f6ba:0xff827f);
   showVisibility(carry,valid,!hidden);
 }
 function cyclePose() {
   if(!roundInPlay()||tally||auto||moveCheck)return;
+  const point=hovered??(touchInput?suggestedTarget:null);
   suggestedTarget=null;
   groupCache.clear();
   pose=(pose+1)%poses.length;
   refreshCarry();
-  aim(hovered);
+  aim(point);
   refresh();
 }
 function rotatePiece() {
   if(!roundInPlay()||tally||auto||moveCheck)return;
+  const point=hovered??(touchInput?suggestedTarget:null);
   suggestedTarget=null;
   facing=(facing+1)%4;
-  aim(hovered);
+  aim(point);
   refresh();
 }
 function toggleKid(piece) {
@@ -1342,6 +1431,8 @@ function introduction(piece) {
     'My name is '+n+', and I’m '+age+'.','I’m '+age+' years old. My name is '+n+'.'];
   return lines[piece.line??0];
 }
+// The speech bubble belongs to the child in play. Project its mouth through
+// the same camera to maintain that connection when the child lies or turns.
 function updateSpeech() {
   const show=roundInPlay()&&!auto&&!tally&&!driver&&root.visible&&(mode==='3d'||marks.length===2);
   const bubble=$('speech');
@@ -1349,16 +1440,29 @@ function updateSpeech() {
   $('xrSpeech').hidden=!show || mode!=='xr';
   if(bubble.hidden) return;
   let left=50,top=26;
+  let tail=0;
   if(carry.visible) {
-    const p=root.localToWorld(v(carry.position.x,carry.position.y+current().height+.10,carry.position.z)).project(camera);
+    const {speechMouth,headRadius}=carry.children[0].userData;
+    const p=speechMouth.localToWorld(v(0,-headRadius*.42,headRadius*.81)).project(camera);
     if(p.z>=-1 && p.z<=1) {
-      left=Math.max(18,Math.min(82,50*(p.x+1)));
-      top=Math.max(17,Math.min(92,50*(1-p.y)));
+      const x=50*(p.x+1),inset=(bubble.offsetWidth/2+9)/screen.clientWidth*100;
+      left=T.MathUtils.clamp(x,inset,100-inset);
+      tail=T.MathUtils.clamp((x-left)*screen.clientWidth/100,-bubble.offsetWidth*.45,bubble.offsetWidth*.45);
+      top=T.MathUtils.clamp(50*(1-p.y)-3.5,12,96);
     }
   }
   bubble.style.left=left+'%';
   bubble.style.top=top+'%';
+  bubble.style.setProperty('--tail-x','calc(50% + '+tail+'px)');
   bubble.classList.toggle('aiming',carry.visible);
+}
+// Pulse the ghost and its marker on touch as a pending-placement cue without
+// changing the model's size or hiding its fit against the edge of the wedge.
+function updateGhost(time){
+  if(!carry.visible)return;
+  const pulse=touchInput&&!reducedMotion.matches?(1+Math.sin(time*.0039))*.5:.35;
+  for(const mat of carry.children[0].userData.pulseMaterials)mat.opacity=.50+pulse*.23;
+  landing.scale.setScalar(1+pulse*.09);
 }
 
 let auto=null;
@@ -1478,6 +1582,8 @@ function tickAuto(time) {
   nextPerson=dealChild();
   refresh();
 }
+// Use the placement search as a hint. Frame its proposed pose and orientation
+// for the player to confirm, or let the round finish if the lineup is blocked.
 function checkMove(){
   if(!roundInPlay()||auto||moveCheck||tally||driver||!root.visible)return;
   if(suggestedTarget){
@@ -1499,10 +1605,11 @@ function tickMoveCheck(){
   const {target,piece}=step.value;
   if(!target.actors){pose=piece.pose;facing=target.turn;refreshCarry();}
   suggestedTarget=target;
+  frameSuggestion(target);
   aim(null);
   refresh();
   say(target.actors?target.title+' · '+target.action+' Choose Place here to confirm.':
-    'There’s a spot if they '+(piece.pose===3?'lie down':piece.pose===2?'sit':piece.pose===1?'bend for the bucket':'stand')+'. Choose Place here to confirm.');
+    'Found a spot. The ghost shows the pose and rotation. Choose Place here to keep it.');
 }
 function tickNextCheck(){
   if(!nextCheck||auto||moveCheck||tally||driver||!root.visible)return;
@@ -1557,6 +1664,7 @@ function refresh() {
   if(tally)updateTally(count);
   updateDriverAside();
   refreshRoundPanel();
+  refreshTouchTools();
   board.visible=!driver;
   if(driver || tally || unplaced) aim(null);
   else if(carry.visible) aim(hovered);
@@ -1600,7 +1708,8 @@ function resetGame(repeat=false) {
   refresh();
   if(mode==='3d') {
     setView();
-    say('Aim the ghost, then click or tap to place. Press R or right-click to change pose.');
+    say(touchInput?'Tap or drag to aim, then use Pose, Rotate or Place.':
+      'Aim the ghost, then click to place. Press R or right-click to change pose.');
   }
   else if(marks.length===2) say('Place the next child inside the wedge.');
 }
@@ -1609,8 +1718,10 @@ function beginRound(){
   roundStarted=true;
   aim(v(0,0,Math.max(.38,current().depth+.07)));
   refresh();
-  say('Aim at the green wedge and tap to place. Change pose if the child is visible.');
-  canvas.focus({preventScroll:true});
+  say(touchInput?'Tap or drag to aim. You can lift your finger before you change pose, rotate or place.':
+    'Aim at the green wedge and click to place. Change pose if the child is visible.');
+  if(touchInput)stage.scrollIntoView({block:'start'});
+  else canvas.focus({preventScroll:true});
 }
 function restartRound(repeat){
   roundStarted=false;
@@ -1651,7 +1762,7 @@ function commitPlacement(target,piece) {
   applyPlacement(target,target.piece??piece);
   advance();
   say(target.actors?target.title+' · '+target.action+' '+formatShare(target.saved):
-    'One more child off the driver’s radar. Aim near a playmate or choose Find combo.');
+    'One more child off the driver’s radar. Aim near a playmate or choose Find playgroup.');
 }
 function formatShare(saved){return 'Their floor footprints overlap by '+saved.toFixed(2)+' m².';}
 function applyPlacement(target,piece){
@@ -1687,6 +1798,8 @@ function endGesture(){
   }
   gesture=null;
 }
+// Let new playmates reach for their shared activity after placement. Test the
+// motion path before showing it so a successful combo still reads as a fit.
 function beginGesture(group){
   if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const actors=[];
@@ -1742,12 +1855,24 @@ function updateGesture(time){
     for(let j=start+4;j<arm.end;j++)meshes[j].position.copy(member.components[j].point).add(shift);
   }
 }
+// Choose playmates after each board change and budget the range of movement
+// using the surrounding children, obstacles and the sloped visibility plane.
+// The animator can then leave a crowded placement quiet and make open play
+// more expressive without solving collision or reshuffling poses every frame.
 function updateActivityClearance(){
   const half=sizes.width*.5,normal=Math.hypot(1,forwardSlope);
   for(const piece of parked){
     const motion=piece.group.userData.motion;
     if(!motion)continue;
     const [width,depth]=footprint(piece,piece.turn);
+    motion.neighbors=parked.filter(other=>other!==piece)
+      .map(other=>{
+        const dx=other.x-piece.x,dz=other.z-piece.z;
+        const angle=Math.atan2(dx,dz)-piece.turn*Math.PI/2;
+        return {other,distance:Math.hypot(dx,dz),angle:Math.atan2(Math.sin(angle),Math.cos(angle))};
+      }).filter(n=>n.distance<1.75&&Math.abs(n.angle)<1.55)
+      .sort((a,b)=>a.distance-b.distance).slice(0,2);
+    motion.incoming=null;
     const nearby=parked.filter(other=>{
       const [w,d]=footprint(other,other.turn);
       return other!==piece&&Math.abs(piece.x-other.x)<width+w+.08&&Math.abs(piece.z-other.z)<depth+d+.08;
@@ -1769,15 +1894,73 @@ function updateActivityClearance(){
       return T.MathUtils.clamp(margin/amplitude,0,1);
     }
     const arm=piece.arms[1];
-    motion.headGain=gain(index=>['head','ear','hairHull','braid','nose'].includes(piece.components[index]?.kind),.029);
-    motion.handGain=motion.hand?gain(index=>index>=arm.start+3&&index<arm.end,.054):0;
+    motion.headGain=gain(index=>['head','ear','hairHull','braid'].includes(piece.components[index]?.kind),.045);
+    const [,x,y,z]=playMotion[piece.activity.prop]??[0,.042,.043,.025];
+    motion.handGain=motion.hand?gain(index=>index>=arm.start&&index<arm.end,Math.hypot(x,y,z)):0;
+    if(['blaster','bubbles'].includes(piece.activity.prop)){
+      motion.sprayTarget=motion.neighbors.find(n=>Math.abs(n.angle)<1.19&&n.distance<(piece.activity.prop==='blaster'?1.45:1.20));
+    }
+  }
+  for(const piece of parked){
+    const target=piece.group.userData.motion?.sprayTarget;
+    const receiver=target?.other.group.userData.motion;
+    if(receiver&&(!receiver.incoming||receiver.incoming.distance>target.distance)){
+      receiver.incoming={source:piece,distance:target.distance};
+    }
   }
 }
 function blinkAt(t,period){
   return 1-.88*Math.max(0,1-Math.abs(t%period-.16)/.105);
 }
+const playMotion={
+  plane:[2.55,.11,.075,.047],doll:[1.52,.058,.054,.024],truck:[1.83,.039,.014,.115],
+  chalk:[2.74,.043,.011,.048],bucket:[1.72,.040,.098,.031],blocks:[1.44,.046,.064,.037],
+  dinosaur:[2.36,.037,.057,.057],blaster:[1.78,.044,.045,.047],bubbles:[1.5,.035,.055,.035],
+  ball:[1.75,.056,.045,.083],book:[1.32,.028,.038,.024]
+};
+const playDrops=new T.SphereGeometry(1,9,7),particleCapacity=180;
+const waterSprays=new T.InstancedMesh(playDrops,new T.MeshStandardMaterial({color:0x64c4ef,
+  roughness:.24,emissive:0x255a75,emissiveIntensity:.42,transparent:true,opacity:.87,depthWrite:false}),particleCapacity);
+const bubbleSprays=new T.InstancedMesh(playDrops,new T.MeshPhysicalMaterial({color:0xc9f5ff,
+  roughness:.18,metalness:.26,transparent:true,opacity:.68,depthWrite:false}),particleCapacity);
+const particle=new T.Object3D();
+for(const spray of [waterSprays,bubbleSprays]){
+  spray.count=0;spray.frustumCulled=false;spray.raycast=()=>{};
+  root.add(spray);
+}
+// Send lightweight water and bubbles from the toy toward a nearby playmate.
+// The droplets are visual, and their arcs use different speeds and weights.
+function directedPlay(piece,foam,target,t){
+  const water=piece.activity.prop==='blaster',spray=water?waterSprays:bubbleSprays;
+  const phase=t%(water?3.68:4.24);
+  if(phase>(water?.86:1.81)||spray.count>=particleCapacity)return;
+  const source=root.worldToLocal(foam.getWorldPosition(v()));
+  const forward=v(Math.sin(piece.turn*Math.PI/2),0,Math.cos(piece.turn*Math.PI/2));
+  const end=target?v(target.other.x,target.other.base+target.other.height*.57,target.other.z):
+    source.clone().addScaledVector(forward,water?.58:.45).add(v(0,water?-.13:.19,0));
+  const travel=water?T.MathUtils.clamp(source.distanceTo(end)*.36,.19,.50):1.28;
+  for(let i=0;i<(water?9:6)&&spray.count<particleCapacity;i++){
+    const age=phase-i*(water?.044:.105),f=age/travel;
+    if(f<0||f>1)continue;
+    const drift=Math.sin(i*2.4+f*2.7)*(water?.023:.045)*f;
+    const arc=(water?.13:.24)*Math.sin(f*Math.PI*.95);
+    particle.position.copy(source).lerp(end,f).add(v(drift,arc,drift*.62));
+    const r=(water?.009:.016)*(1+(i%3)*.26);
+    particle.scale.set(r,r*(water?1.52:1),r);
+    particle.updateMatrix();spray.setMatrixAt(spray.count++,particle.matrix);
+  }
+}
+function movePlayingArm(motion,offset){
+  // Animate the hand target and solve both arm joints to preserve limb length.
+  const {shoulder,wrist,upper,lower}=motion.arm;
+  const [joint,hand]=reachArm(shoulder,wrist.clone().add(offset),upper,upper.length(),lower.length());
+  motion.upper.quaternion.setFromUnitVectors(upper.clone().normalize(),joint.clone().sub(shoulder).normalize());
+  motion.hand.position.copy(joint);
+  motion.hand.quaternion.setFromUnitVectors(lower.clone().normalize(),hand.sub(joint).normalize());
+}
 function updateIdle(time){
   const t=time*.001,still=reducedMotion.matches;
+  waterSprays.count=bubbleSprays.count=0;
   for(const piece of parked){
     const motion=piece.group.userData.motion;
     if(!motion||!piece.group.visible)continue;
@@ -1785,39 +1968,63 @@ function updateIdle(time){
     const local=t+(piece.phase??0);
     const headAmount=still?0:motion.headGain??0,handAmount=still?0:motion.handGain??0;
     const activity=piece.activity.prop;
-    const cycle=local*(piece.pose===0?1.85:piece.pose===1?2.55:3.15);
-    head.rotation.x=headAmount*(.098*Math.sin(cycle)+.031*Math.sin(local*1.35));
-    head.rotation.y=headAmount*.111*Math.sin(local*1.53);
-    head.rotation.z=headAmount*.045*Math.sin(local*1.76);
+    const [speed,w,h,d]=playMotion[activity]??[1.85,.042,.043,.025];
+    const cycle=local*speed*2*Math.PI*.48;
+    const attention=local/2.4,lookers=motion.neighbors??[];
+    const neighbor=lookers[Math.floor(attention)%Math.max(1,lookers.length)];
+    const glance=T.MathUtils.smoothstep(Math.sin((attention%1)*Math.PI),.37,.92);
+    const spraying=activity==='blaster'||activity==='bubbles';
+    const target=motion.sprayTarget;
+    const sprayPhase=local%(activity==='blaster'?3.68:4.24);
+    const aimPlay=spraying&&target&&sprayPhase<1.64;
+    const look=aimPlay?target:neighbor;
+    const attentionGain=aimPlay?.93*(1-T.MathUtils.smoothstep(sprayPhase,1.13,1.64)):glance;
+    const peerHeight=look?look.other.height*.63+look.other.base-piece.height*.76-piece.base:0;
+    head.rotation.x=headAmount*(.104*Math.sin(cycle*.54)-T.MathUtils.clamp(peerHeight*.9,-.24,.24)*attentionGain);
+    head.rotation.y=headAmount*(look?T.MathUtils.clamp(look.angle,-.55,.55)*attentionGain:.19*Math.sin(local*1.46));
+    head.rotation.z=headAmount*.093*Math.sin(local*1.66);
+    if(motion.incoming){
+      const {source,distance}=motion.incoming;
+      const water=source.activity.prop==='blaster';
+      const arrival=water?T.MathUtils.clamp(distance*.36,.19,.50):1.28;
+      const beat=(t+source.phase)%(water?3.68:4.24)-arrival;
+      const response=T.MathUtils.smoothstep(beat,0,.14)*(1-T.MathUtils.smoothstep(beat,.24,.87));
+      const angle=Math.atan2(source.x-piece.x,source.z-piece.z)-piece.turn*Math.PI/2;
+      head.rotation.y+=headAmount*response*.40*Math.sin(angle);
+      head.rotation.x-=headAmount*response*(water?.21:.11);
+      head.rotation.z-=headAmount*response*.12*Math.sin(angle);
+    }
     eyes.scale.y=still?1:blinkAt(local,3.4+(piece.phase??0)%2.25);
     if(hand){
-      const tune={
-        plane:[.29,.29,.11,.66],blaster:[.12,.30,.08,.81],doll:[.20,.13,.25,.75],
-        truck:[.24,.13,.06,1.08],chalk:[.10,.29,.07,1.55],bucket:[.28,.07,.09,1.14],
-        blocks:[.26,.12,.08,.71],dinosaur:[.19,.25,.10,1.19]
-      }[activity]??[.14,.14,.10,.79];
-      const [pitch,yaw,roll,tempo]=tune,t=cycle*tempo;
-      const stroke=piece.pose===3?-(1+Math.cos(t))*.49:Math.sin(t);
-      hand.rotation.x=handAmount*pitch*stroke;
-      hand.rotation.y=handAmount*yaw*Math.sin(t*.88+.31);
-      hand.rotation.z=handAmount*roll*Math.sin(t*.66);
+      const pause=.66+.34*Math.sin(local*1.13+.35);
+      const range=handAmount*pause;
+      const floorReach=piece.pose===3||piece.pose===1;
+      const sideways=T.MathUtils.lerp(Math.sin(cycle)*w,(target?Math.sin(target.angle):0)*.087,aimPlay?attentionGain:0);
+      const lift=floorReach?(1-Math.cos(cycle))*.5:Math.cos(cycle);
+      movePlayingArm(motion,v(sideways,lift*h,Math.sin(cycle+.82)*d).multiplyScalar(range));
+      if(aimPlay)hand.rotateY(Math.sin(target.angle)*.24*handAmount*attentionGain);
     }
     if(toy){
-      toy.position.z=toyZ+handAmount*(activity==='truck'?.047:.022)*Math.sin(cycle);
-      toy.rotation.y=handAmount*(activity==='dinosaur'?.29:.14)*Math.sin(cycle*.87);
-      toy.rotation.x=handAmount*(activity==='doll'?.24:.07)*Math.sin(cycle);
+      toy.position.z=toyZ+handAmount*d*.81*Math.sin(cycle+.82);
+      toy.position.x=handAmount*w*.72*Math.sin(cycle);
+      toy.rotation.y=handAmount*(activity==='dinosaur'?.45:.24)*Math.sin(cycle*.87);
+      toy.rotation.x=handAmount*(activity==='doll'?.30:.07)*Math.sin(cycle);
     }
     if(spin)spin.rotation.z=still?0:local*3.8+.65*Math.sin(local*1.97);
-    if(foam){
-      const spray=activity==='blaster',splash=activity==='bucket';
-      const burst=(local*(spray?.99:splash?.87:.74))%1;
-      foam.visible=!still&&burst<(spray?.56:splash?.67:.74);
+    if(foam&&spraying){
+      foam.visible=false;
+      if(!still&&!ending)directedPlay(piece,foam,target,local);
+    }else if(foam){
+      const burst=(local*1.07)%1;
+      foam.visible=!still&&burst<.68;
       foam.position.copy(foamRest);
-      foam.position.y+=splash?Math.sin(burst*Math.PI)*.105:spray?-.063*burst*burst:.091*burst;
-      foam.position.z+=spray?.21*burst:.096*burst;
-      foam.scale.setScalar(.58+burst*.83);
+      foam.position.y+=Math.sin(burst*Math.PI)*.156;
+      foam.position.z+=.105*burst;
+      foam.scale.setScalar(.72+burst*.96);
     }
   }
+  if(waterSprays.count)waterSprays.instanceMatrix.needsUpdate=true;
+  if(bubbleSprays.count)bubbleSprays.instanceMatrix.needsUpdate=true;
   if(driverHead){
     driverHead.rotation.y=still?0:.070*Math.sin(t*1.29);
     driverHead.rotation.x=still?0:.038*Math.sin(t*1.53)+(ending?.phase==='launch'?.018:0);
@@ -1869,6 +2076,8 @@ function saveRoundScore(count){
   const gap=best-count;
   return gap+' '+(gap===1?'child':'children')+' shy of your personal best.';
 }
+// Estimate a round's potential with two example passes over the same lineup
+// and obstacles. Players can rerun the layout and try to beat that benchmark.
 function startEstimate(score){
   estimate={best:score,score,trial:0,search:null,next:crowd(crowdSeed),board:[],cache:new Map(),done:false};
 }
@@ -1937,6 +2146,7 @@ function setObstacles(){
   for(const obstacle of obstacles)streetProps.add(obstacle.group);
 }
 const inflatables=new T.Group();
+const vinylMaterials=new WeakMap();
 root.add(inflatables);
 
 function endingCaption(title,line,impact=false) {
@@ -1993,13 +2203,20 @@ function startEnding(){
   endingCaption(noMoves?'No move for the next child':'Round complete',
     hidden+' '+(hidden===1?'child hidden.':'children hidden.')+' Time to see what the driver does.');
 }
+// Exchange the cast for vinyl doubles, preserving each outfit and pose. Only
+// the doubles get the rubbery impact animation, which leaves the ground clean.
 function inflatableCopy(original){
   const standIn=new T.Group();
   original.updateWorldMatrix(true,true);
   const inverse=original.matrixWorld.clone().invert();
   original.traverseVisible(part=>{
     if(!part.isMesh||part.material===groundShade)return;
-    const copy=new T.Mesh(part.geometry,part.material);
+    if(!vinylMaterials.has(part.material)){
+      const vinyl=part.material.clone();
+      if(vinyl.isMeshStandardMaterial){vinyl.roughness=.28;vinyl.metalness=.04;}
+      vinylMaterials.set(part.material,vinyl);
+    }
+    const copy=new T.Mesh(part.geometry,vinylMaterials.get(part.material));
     copy.matrixAutoUpdate=false;
     copy.matrix.multiplyMatrices(inverse,part.matrixWorld);
     standIn.add(copy);
@@ -2026,6 +2243,8 @@ function swapInflatables(){
   });
   ending.loose=[...loose,...children];
 }
+// Sweep the moving bumper against each prop's footprint. The first contact
+// kicks it outward, and damping settles the bounce and spin as the car leaves.
 function moveLooseProps(car,t,still){
   const sin=Math.sin(car.yaw),cos=Math.cos(car.yaw),bodyWidth=inch(profile.width)*.5;
   for(const obstacle of ending.loose){
@@ -2038,21 +2257,22 @@ function moveLooseProps(car,t,still){
       const depth=Math.abs(sin)*ext.w+Math.abs(cos)*ext.d;
       if(Math.abs(lateral)>bodyWidth+width||ahead>depth+.025||ahead< -inch(profile.length))continue;
       const sign=Math.abs(lateral)>.07?Math.sign(lateral):obstacle.side;
-      const slide=air?2.15:ext.h>.31?1.22:Math.max(1.20,2.65-ext.w-ext.d);
-      obstacle.kick={t,vx:cos*sign*slide+sin*.67,vz:-sin*sign*slide+cos*.67,sign};
+      const variation=.5+.5*Math.sin(obstacle.x*8.7+obstacle.z*3.3);
+      const slide=air?3.65+variation*2.1:ext.h>.31?1.68:Math.max(1.6,3.0-ext.w-ext.d);
+      const forward=air?1.05+variation*1.7:.78;
+      obstacle.kick={t,vx:cos*sign*slide+sin*forward,vz:-sin*sign*slide+cos*forward,sign,variation};
     }
-    const {t:start,vx,vz,sign}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
-    const drag=(1-Math.exp(-age*1.75))*(air?1.18:1);
-    const tip=obstacle.kind==='ball'?.72:obstacle.kind==='pool'?.18:.97;
-    const bounce=still?0:Math.abs(Math.sin(age*11.4))*Math.exp(-age*4.5)*(air?.41:.21)*tip;
-    object.rotation.y=obstacle.turn*Math.PI/2+sign*drag*1.72;
-    object.rotation.x=drag*tip*(obstacle.kind==='ball'?6.3:air?1.01:.43);
-    object.rotation.z=sign*drag*tip*(obstacle.kind==='ball'?3.9:air?1.69:1.43);
-    const rise=(Math.abs(Math.sin(object.rotation.z))*Math.min(ext.w,.4)+
-      Math.abs(Math.sin(object.rotation.x))*Math.min(ext.d,.4))*(obstacle.kind==='ball'?0:.64);
+    const {t:start,vx,vz,sign,variation}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
+    const drag=1-Math.exp(-age*(air?1.68:1.75)),ball=obstacle.kind==='ball';
+    const bounce=still?0:Math.abs(Math.sin(age*(air?5.8:10.6)))*Math.exp(-age*(air?1.84:3.8))*(air?.97+variation*.56:.26);
+    object.rotation.y=obstacle.turn*Math.PI/2+sign*drag*(air?2.4+variation*2.6:1.72);
+    object.rotation.x=drag*(ball?6.3:air?2.2+variation*3.0:.43);
+    object.rotation.z=sign*drag*(ball?3.9:air?4.4+variation*3.5:1.43);
+    const rise=(Math.abs(Math.sin(object.rotation.z))*Math.min(Math.max(ext.w,ext.h),.50)+
+      Math.abs(Math.sin(object.rotation.x))*Math.min(ext.d,.45))*(ball?0:.70);
     object.position.set(obstacle.x+vx*drag,bounce+rise,obstacle.z+vz*drag);
     if(air){
-      const squash=still?0:.22*Math.exp(-age*5.1)*Math.sin(age*17);
+      const squash=still?0:.37*Math.exp(-age*2.8)*Math.sin(age*17);
       object.scale.set(1+squash*.47,1-squash,1-squash*.59).multiply(obstacle.restScale);
       if(age>2.45)object.visible=false;
     }
@@ -2091,7 +2311,7 @@ function tickEnding(time){
   if(ending.phase==='glance'){
     ending.phase='launch';
     swapInflatables();
-    endingCaption('Inflatable stand-ins','The children and pets have swapped to inflatable look-alikes.');
+    endingCaption('The driver is pulling away.','“If I catch the light, I can still make it.”');
   }
   const t=ending.reduced?ending.route.completeAt:(elapsed-3200)/1000;
   if(ending.phase==='launch'&&t>.94){
@@ -2099,7 +2319,8 @@ function tickEnding(time){
     driver=false;
     refresh();
     board.visible=false;
-    endingCaption('The driver pulled away.','The inflatable stand-ins are in the blind zone.');
+    endingCaption('The driver pulled away.',ending.paths.length===1?
+      'One child was still out of sight.':ending.paths.length+' children were still out of sight.');
     setView();
   }
   const car=ending.route.at(t);
@@ -2123,7 +2344,7 @@ function tickEnding(time){
     ending.phase='result';
     ending.settledAt=time;
     const count=ending.paths.length;
-    endingCaption(count===1?'One inflatable stand-in was in the way.':count+' inflatable stand-ins were in the way.',
+    endingCaption(count===1?'One child was in the blind zone.':count+' children were in the blind zone.',
       '“Great. Now I’m going to be another twenty minutes late.”',true);
     refresh();
     board.visible=false;
@@ -2133,6 +2354,10 @@ for(const button of document.querySelectorAll('[data-auto]')) button.onclick=sta
 for(const button of document.querySelectorAll('[data-combo]')) button.onclick=previewCombo;
 for(const button of document.querySelectorAll('[data-stance]')) button.onclick=cyclePose;
 for(const button of document.querySelectorAll('[data-rotate]')) button.onclick=rotatePiece;
+$('touchPlace').onclick=()=>{
+  if(!aimedTarget||$('touchPlace').disabled)return;
+  commitPlacement(aimedTarget,aimedTarget.piece??current());
+};
 window.addEventListener('keydown',event=>{
   if(event.repeat||event.ctrlKey||event.metaKey||event.altKey||
     event.target.closest('input, select, textarea, [contenteditable]'))return;
@@ -2150,14 +2375,18 @@ for(const button of document.querySelectorAll('[data-pack]')) button.onclick=che
 
 function setView() {
   if (mode !== '3d') return;
-  const viewField=driver?74:49;
+  const horizontalLimit=driver?T.MathUtils.radToDeg(2*Math.atan(Math.tan(T.MathUtils.degToRad(driverHorizontalFov/2))/camera.aspect)):0;
+  const viewField=driver?Math.min(driverVerticalFov,horizontalLimit):49;
   if(camera.fov!==viewField){camera.fov=viewField;camera.updateProjectionMatrix();}
   $('overview').hidden=!groupFocus||driver;
   if(!driver&&viewZoom!==1&&!ending)$('overview').hidden=false;
   if(driver) {
+    // The default aim is a slight glance down the road. Cap both axes of the
+    // rectilinear view so a wide screen cannot stretch the cockpit excessively.
+    // Drag-look swivels around exactly the point that defines the blind wedge.
     const z=ending?.phase==='launch'?ending.z:0;
     camera.position.copy(eye()).add(v(0,0,z));
-    const pitch=-Math.atan(.348)+driverLookPitch;
+    const pitch=driverPitch+driverLookPitch;
     camera.lookAt(camera.position.clone().add(v(-Math.sin(driverLookYaw)*Math.cos(pitch),
       Math.sin(pitch),Math.cos(driverLookYaw)*Math.cos(pitch))));
   } else if(ending?.phase==='drive'||(ending?.phase==='result'&&ending.paths.length)){
@@ -2184,6 +2413,9 @@ function syncView() {
   model.visible=neighborhood.visible=mode==='3d';
   streetProps.visible=mode==='3d';
   driverAvatar.visible=mode==='3d' && !driver;
+  const glass=coachwork.userData.windshield;
+  glass.material=driver?interiorGlass:glass.userData.exteriorMaterial;
+  glass.visible=!driver||sizes.setback>sizes.length+.15;
 
   $('driver').setAttribute('aria-pressed',String(driver));
   $('driver').textContent=driver?'Street view':'Driver’s view';
@@ -2227,7 +2459,17 @@ function pointerRay(x,y) {
   return ray.ray;
 }
 let drag;
+let pinch=null;
+const fingers=new Map();
+const pinchSpan=()=>{
+  const [a,b]=fingers.values();
+  return Math.hypot(a.x-b.x,a.y-b.y);
+};
 const canvas=renderer.domElement;
+touchDefault.addEventListener('change',()=>{
+  touchInput=touchDefault.matches;
+  refreshTouchTools();
+});
 canvas.tabIndex=0;
 canvas.setAttribute('aria-label','Driveway scene');
 canvas.addEventListener('wheel',event=>{
@@ -2244,6 +2486,25 @@ canvas.oncontextmenu=e=>{
   aim(pointerAim(e.clientX,e.clientY));
 };
 canvas.onpointerdown=e=>{
+  const touch=e.pointerType==='touch';
+  if(touch){
+    touchInput=true;
+    refreshTouchTools();
+    if(mode==='3d'&&!driver&&!ending){
+      fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      canvas.setPointerCapture(e.pointerId);
+      if(fingers.size===2){
+        // A second finger promotes aiming or orbit to pinch zoom. Keep the
+        // world-space preview anchored even as the camera moves.
+        pinch={span:Math.max(1,pinchSpan()),zoom:viewZoom};
+        drag=null;
+      }
+      if(pinch)return;
+    }
+  }else if(touchInput&&!touchDefault.matches){
+    touchInput=false;
+    refreshTouchTools();
+  }
   if(!e.isPrimary || e.button!==0) return;
   if(mode==='3d'&&driver){
     drag={x:e.clientX,y:e.clientY,id:e.pointerId,look:true,yaw:driverLookYaw,pitch:driverLookPitch};
@@ -2258,26 +2519,40 @@ canvas.onpointerdown=e=>{
   pointerRay(e.clientX,e.clientY);
   const piece=marks.length===2 || mode==='3d' ? pickedKid() : null;
   const grip=groundPoint(e.clientX,e.clientY);
-  drag={x:e.clientX,y:e.clientY,id:e.pointerId,azimuth,altitude,piece,
+  drag={x:e.clientX,y:e.clientY,id:e.pointerId,azimuth,altitude,piece,touch,
     orbit:mode==='3d' && !driver && (e.shiftKey ||
       (!piece && (!grip || !inForwardStrip(grip.x,grip.z))))};
   canvas.setPointerCapture(e.pointerId);
   if(!drag.orbit && !piece) aim(grip);
 };
 canvas.onpointermove=e=>{
+  if(fingers.has(e.pointerId)){
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pinch){
+      if(fingers.size>=2){
+        viewZoom=T.MathUtils.clamp(pinch.zoom*pinch.span/Math.max(1,pinchSpan()),.48,2.15);
+        setView();
+      }
+      return;
+    }
+  }
   if(!e.isPrimary) return;
   if(drag?.look){
     driverLookYaw=T.MathUtils.clamp(drag.yaw+(e.clientX-drag.x)*.005,-.74,.74);
-    driverLookPitch=T.MathUtils.clamp(drag.pitch-(e.clientY-drag.y)*.004,-.18,.18);
+    driverLookPitch=T.MathUtils.clamp(drag.pitch-(e.clientY-drag.y)*.004,-.28,.20);
     setView();
   }else if(drag?.orbit) {
-    aim(null);
+    if(!drag.touch)aim(null);
     azimuth=drag.azimuth-(e.clientX-drag.x)*.009;
     altitude=T.MathUtils.clamp(drag.altitude+(e.clientY-drag.y)*.008,.14,1.48);
     setView();
+  } else if(e.pointerType==='touch') {
+    if(drag&&!drag.piece)aim(groundPoint(e.clientX,e.clientY));
   } else aim(pointerAim(e.clientX,e.clientY));
 };
 canvas.onpointerup=e=>{
+  fingers.delete(e.pointerId);
+  if(pinch){if(!fingers.size)pinch=null;return;}
   if(!drag || e.pointerId!==drag.id) return;
   const gesture=drag;
   drag=null;
@@ -2289,14 +2564,22 @@ canvas.onpointerup=e=>{
     toggleKid(gesture.piece);
   } else if(!gesture.orbit && !driver && !gesture.piece) {
     const grip=groundPoint(e.clientX,e.clientY);
-    if(grip) place(grip.x,grip.z);
+    if(gesture.touch)aim(grip);
+    else if(grip)place(grip.x,grip.z);
   }
-  aim(e.pointerType==='mouse'?pointerAim(e.clientX,e.clientY):null);
+  if(!gesture.touch)aim(pointerAim(e.clientX,e.clientY));
 };
-canvas.onpointercancel=()=>{drag=null;aim(null);};
-canvas.onpointerleave=()=>{if(!drag) aim(null);};
+canvas.onpointercancel=e=>{
+  fingers.delete(e.pointerId);
+  if(!fingers.size)pinch=null;
+  if(drag?.id===e.pointerId)drag=null;
+  if(e.pointerType!=='touch')aim(null);
+};
+canvas.onpointerleave=e=>{if(!drag&&e.pointerType!=='touch')aim(null);};
 
 function restartAlignment() {
+  // Two points along the parked hood's front edge establish direction and
+  // ground contact. Their calibrated span uses metres in either AR mode.
   marks = [];
   root.visible = false;
   suggestedTarget=null;
@@ -2592,6 +2875,7 @@ renderer.setAnimationLoop((time,frame) => {
   updateIdle(time);
   placementEffects.update(time);
   camera.updateMatrixWorld();
+  updateGhost(time);
   updateSpeech();
   renderer.render(scene,camera);
 });

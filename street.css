@@ -210,7 +210,10 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   font-size: .76rem;
   font-weight: 700;
 }
-.queue-panel li:first-child { border-color: #b39e54; }
+.queue-panel li:first-child { background: #4e4b32; border-color: #e0c86b; }
+.queue-panel li:nth-child(2) .queue-portrait { filter: saturate(.72); opacity: .87; }
+.queue-panel li:nth-child(3) .queue-portrait { filter: saturate(.40); opacity: .69; }
+.queue-panel li:nth-child(3) { background: #2e3c35; border-color: #4b5a50; }
 .queue-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-age {
   display: grid;
@@ -266,6 +269,15 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 }
 .screen canvas, .screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .screen canvas { touch-action: none; }
+.touch-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.35fr;
+  gap: 7px;
+  padding: 7px clamp(7px, 2vw, 14px);
+  background: #223129;
+}
+.touch-tools button { min-height: 48px; }
+.touch-tools[hidden], .stage[data-touch="true"] .piece-row > .row { display: none; }
 .score, #overview, .speech, .combo-hint, #placement, .cross, .driver-aside { position: absolute; }
 .score {
   top: 13px;
@@ -293,13 +305,13 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   z-index: 6;
   max-width: min(72%, 17rem);
   transform: translate(-50%, -100%);
-  padding: 8px 11px;
+  padding: 5px 8px;
   border: 1px solid #788779;
-  border-radius: 8px;
+  border-radius: 7px;
   background: #fffdf1;
   color: var(--ink);
   box-shadow: 0 2px 6px #19292046;
-  font-size: .87rem;
+  font-size: .76rem;
   font-weight: 680;
   line-height: 1.25;
   pointer-events: none;
@@ -307,8 +319,9 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 .speech.aiming::after {
   position: absolute;
   top: 100%;
-  left: calc(50% - 6px);
-  border: 6px solid transparent;
+  left: var(--tail-x, 50%);
+  transform: translateX(-50%);
+  border: 5px solid transparent;
   border-top-color: #fffdf1;
   content: "";
 }

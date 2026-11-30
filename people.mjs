@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {headShape,headMaterial,scalpPoint} from './anatomical-head.mjs';
 
 // Each horizontal ring specifies height, half-width, half-depth, and its
 // fore/aft displacement in joint-local coordinates. The joint anchors stay
@@ -37,8 +38,6 @@ const ball=new T.SphereGeometry(1,18,12);ball.userData.reusable=true;
 const fabric=new Map();
 const pupil=new T.MeshStandardMaterial({color:0x271e21,roughness:.39});
 const white=new T.MeshStandardMaterial({color:0xf4eee1,roughness:.56});
-const lips=new T.MeshStandardMaterial({color:0x773f42,roughness:.88});
-const tongue=new T.MeshStandardMaterial({color:0xca8183,roughness:.84});
 const iris=[0x60462d,0x634e3f,0x526d61,0x566e81].map(color=>new T.MeshStandardMaterial({color,roughness:.41}));
 function dot(parent,mat,x,y,z,w,h,d){
   const m=new T.Mesh(ball,mat);m.position.set(x,y,z);m.scale.set(w,h,d);parent.add(m);return m;
@@ -112,25 +111,16 @@ export function support(kind,nx,ny,nz) {
   for(const [y,w,d,z] of contours[kind])far=Math.max(far,ny*y+nz*z+Math.hypot(nx*w,nz*d));
   return far;
 }
-function scalp(y){
-  const profile=contours.head;
-  for(let i=1;i<profile.length;i++)if(y<=profile[i][0]){
-    const a=profile[i-1],b=profile[i],t=T.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);
-    return a.slice(1).map((v,j)=>.84*T.MathUtils.lerp(v,b[j+1],t));
-  }
-  return [.105,.14,-.04];
-}
-function hairMesh(style) {
-  const key='hair'+style;if(models.has(key))return models.get(key);
+function hairMesh(head,style,type,features) {
+  const key=['hair',type,features,style].join(':');if(models.has(key))return models.get(key);
   const xyz=[],uv=[],index=[],w=40,h=12;
   for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
     const a=i*2*Math.PI/w,front=Math.cos(a),u=j/h;
-    const fringe=style===0?.12*Math.sin(a*3+.5):style===1?.12*Math.sin(a*8):style===5?.13*Math.cos(a*2):.06*Math.cos(a*5);
-    const hairline=style===5?1.97:style===6?1.87:1.67;
-    const end=hairline-.56*front+fringe,lat=.018+u*end;
-    const y=Math.cos(lat),[width,depth,z]=scalp(y),lift=.036+.011*Math.sin(a*(style===1?16:9)+u*2);
-    const crown=Math.min(1,Math.sin(lat)*7);
-    xyz.push((width+lift)*Math.sin(a)*crown,y+.043,z+(depth+lift)*front*crown);
+    const fringe=style===0?.082*Math.sin(a*3+.5):style===1?.060*Math.sin(a*8):style===5?.10*Math.cos(a*2):.038*Math.cos(a*5);
+    const end=(style>=5?1.66:1.49)-.50*front+fringe;
+    const lat=u*end,y=1.018*Math.cos(lat),[x,z]=scalpPoint(head,y,i);
+    const lift=(style===1?.062:.033)+.013*Math.sin(a*(style===1?14:9)+u*13);
+    xyz.push(x+Math.sin(a)*lift*Math.sin(lat),y+.036+lift*Math.cos(lat),z+front*lift*Math.sin(lat));
     uv.push(i/w,1-u);
     if(i<w&&j<h){const n=j*(w+1)+i;index.push(n,n+w+1,n+1,n+1,n+w+1,n+w+2);}
   }
@@ -153,14 +143,16 @@ export function hairLocks(style){
 }
 const glassesRim=new T.TorusGeometry(1,.10,7,24);
 glassesRim.userData.reusable=true;
-export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false,glasses=false,features=0}){
+export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='neutral',adult=false,glasses=false,features=0,type=3}){
   const g=new T.Group();g.scale.setScalar(r);parent.add(g);
-  const cap=new T.Mesh(hairMesh(style),hair);g.add(cap);
+  const head=headShape(type,features,adult,expression);
+  g.add(new T.Mesh(head.geometry,headMaterial(skin)));
+  const cap=new T.Mesh(hairMesh(head,style,adult?'adult':type,features),hair);g.add(cap);
   if(style===1){
-    for(let ring=0;ring<2;ring++)for(let i=0;i<10;i++){
-      const a=2*Math.PI*(i+.43*ring)/10,lat=ring?.99:.57;
-      const y=Math.cos(lat),[w,d,z]=scalp(y);
-      dot(g,hair,w*Math.sin(a),y+.03,z+d*Math.cos(a),.147,.136,.141);
+    for(let ring=0;ring<3;ring++)for(let i=0;i<20;i++){
+      const index=(i*2+ring)%40,lat=.30+ring*.25;
+      const y=Math.cos(lat),[x,z]=scalpPoint(head,y,index);
+      dot(g,hair,x,y+.046,z,.107,.106+.018*Math.sin(i*2.4),.108);
     }
   }
   for(const [x,y,z,w,h,d] of hairLocks(style)){
@@ -168,36 +160,20 @@ export function faceFeatures(parent,{r,style,hair,skin,eyeColor=0,expression='ne
     lock.rotation.z=x*.12;
   }
   const eyes=new T.Group();g.add(eyes);
+  const [x,y,z,rx,ry,rz]=head.eye;
+  eyes.position.y=y;
   for(const s of [-1,1]){
-    const X=s*.307,up=expression==='shocked'?.095:0;
-    const E=dot(eyes,white,X,.09,.779,.148,expression==='laughing'?.041:.069+up*.50,.061);
-    E.rotation.y=s*.27;
-    dot(eyes,iris[eyeColor%iris.length],X,.096,.826,.062,.060+up*.22,.034);
-    dot(eyes,pupil,X,.095,.852,.036,.042,.014);
-    dot(eyes,white,X-.018,.116,.863,.010,.011,.008);
-    const brow=dot(g,hair,s*.326,expression==='worried'?.27:.25+up,.798,.156,.034,.052);
-    brow.rotation.z=s*(expression==='worried'?-.34:expression==='laughing'?.16:.08);
-    dot(g,skin,s*.80,-.02,-.008,.11,.151,.090);
-    dot(g,skin,s*.876,-.055,.031,.035,.065,.039);
+    const X=s*x,front=z+rz*.93;
+    dot(eyes,white,X,0,z,rx*.96,ry*.96,rz*.96);
+    dot(eyes,iris[eyeColor%iris.length],X,.003,front,.055,.057,.013);
+    dot(eyes,pupil,X,.003,front+.010,.025,.029,.007);
+    dot(eyes,white,X-.010,.017,front+.016,.008,.008,.003);
     if(glasses){
       const rim=new T.Mesh(glassesRim,hair);
-      rim.position.set(X,.09,.879);rim.scale.set(.196,.127,.15);
+      rim.position.set(X,y,front+.11);rim.scale.set(.199,.145,.15);
       g.add(rim);
     }
   }
-  if(glasses)dot(g,hair,0,.109,.888,.13,.016,.018);
-  const noseWidth=[.086,.105,.126][features%3];
-  dot(g,skin,0,-.05,.804,noseWidth*.69,.145,.069);
-  dot(g,skin,0,-.157,.874,noseWidth,.075,.089);
-  for(const s of [-1,1])dot(g,lips,s*.065,-.196,.92,.026,.014,.020);
-  const smile=expression==='laughing',sad=expression==='worried',shock=expression==='shocked';
-  if(smile||shock){
-    dot(g,pupil,0,-.395,.790,shock?.115:.195,shock?.138:.090,.043);
-    if(smile){dot(g,white,0,-.35,.828,.127,.025,.016);dot(g,tongue,0,-.442,.815,.089,.026,.022);}
-  }else for(let i=-3;i<=3;i++){
-    const a=i/3,y=-.394+(sad?-.039:.036)*a*a;
-    dot(g,lips,a*.16,y,.802-.042*a*a,.047,.020,.021);
-  }
-  if(adult)dot(g,skin,0,-.68,.640,.25,.12,.072);
+  if(glasses)dot(g,hair,0,y+.04,z+rz+.115,.139,.017,.017);
   return eyes;
 }

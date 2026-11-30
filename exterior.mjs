@@ -1,4 +1,6 @@
-// Visual proportions use model-year brochures and exterior photos as reference.
+// Model-year brochures and exterior photos guide the trim identifiers. The
+// educational comparison depends on players recognizing the cars they see
+// on the street, even when the same mesh-building tools generate them.
 export const exterior = {
   '2023 Chevrolet Suburban': {grille:'chevrolet', lamps:'split', tail:'tall', roof:[.18,.93,.91], shoulder:.87, rails:true, chrome:0xbbbfc0},
   '2016 Cadillac Escalade': {grille:'shield', lamps:'vertical', tail:'blade', roof:[.18,.91,.91], shoulder:.92, rails:true, chrome:0xd5d6d6},

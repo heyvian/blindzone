@@ -1,7 +1,9 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-// Width, height and depth of the unscaled prop, in meters.
+// Width, height and depth of the unscaled prop, in metres. The character rig
+// uses these measurements to reach for a toy and keeps the hand and object
+// aligned when a pose is reused in the preview, scene or playgroup.
 export const propSizes={
   ball:[.22,.22,.22],truck:[.19,.145,.27],doll:[.15,.08,.23],
   book:[.23,.055,.18],chalk:[.16,.038,.15],blocks:[.24,.13,.19],

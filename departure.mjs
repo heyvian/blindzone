@@ -1,5 +1,7 @@
-// Integrate the rear axle's path so body yaw follows its direction of travel.
-// Curvature ramps up before the bend and back down as the car straightens.
+// Begin from the driver's sightline, then stage a readable turn into the
+// street and a long exit. Follow the rear axle so the body never pivots in
+// place. Curvature ramps in through the corner, then the car builds speed on
+// the straightaway where the steering is centered again.
 export function createDeparture({wheelbase,rearAxle,approach}) {
   const curveLength=Math.max(8.0,wheelbase*2.35);
   const maxYaw=Math.PI/2;
@@ -17,9 +19,9 @@ export function createDeparture({wheelbase,rearAxle,approach}) {
     const prior=points[i-1],angle=yawAt((i-.5)/samples);
     points.push({x:prior.x+Math.sin(angle)*step,z:prior.z+Math.cos(angle)*step});
   }
-  const accelerate=1.16,cruise=2.9;
+  const accelerate=.88,cruise=4.1;
   const distanceAt=t=>t<accelerate?cruise*t*t/(2*accelerate):cruise*(t-accelerate/2);
-  const completeAt=accelerate/2+(approach+curveLength)/cruise+3.25;
+  const completeAt=accelerate/2+(approach+curveLength)/cruise+5.80;
   return {
     completeAt,
     at(t){
@@ -27,7 +29,7 @@ export function createDeparture({wheelbase,rearAxle,approach}) {
       const into=distance-approach;
       if(into<=0)return {x:0,z:distance,yaw:0,steer:0,distance};
       if(into>=curveLength){
-        const extra=into-curveLength,tail=extra+.073*extra*extra;
+        const extra=into-curveLength,tail=extra+.086*extra*extra;
         return {x:points.at(-1).x+rearAxle+tail,z:points.at(-1).z,yaw:maxYaw,steer:0,
           distance:approach+curveLength+tail};
       }

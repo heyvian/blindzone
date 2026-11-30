@@ -74,6 +74,9 @@ export function exposedSegments(polygons,normal,limits) {
   return segments;
 }
 
+// Each wedge face cuts through the posed components. Take only the exposed
+// edge of the union so the player sees one contour at the visibility boundary
+// even when the line crosses multiple pieces of clothing or anatomy.
 export function traceSilhouette(matrices,planes) {
   return planes.flatMap(({normal,constant},index)=>{
     const polygons=matrices.map(part=>part.rings?profileSection(part,normal,constant):discSection(part.matrix,normal,constant)).filter(Boolean);

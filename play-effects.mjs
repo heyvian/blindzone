@@ -4,6 +4,8 @@ import {makeProp,propSizes} from './play-props.mjs';
 const pick=list=>list[Math.floor(Math.random()*list.length)];
 const bright=[0xf1c451,0xe58a8b,0x8cc9b6,0x85add9,0xba9ac4];
 
+// A short sound and pulse acknowledge a successful placement. These signals
+// are purely decorative and never change a floor position or the score.
 export function makePlacementEffects(root,soundButton) {
   const group=new T.Group();
   root.add(group);
@@ -88,6 +90,8 @@ export function makePlacementEffects(root,soundButton) {
   return {place,update,reset(){pulses.forEach(remove);pulses=[];}};
 }
 
+// Successful moves gradually fill the surrounding yards with play, using
+// toys and chalk outside the obstacle solver to keep the puzzle readable.
 export function makeYardDressing(){
   const group=new T.Group(),toys=new T.Group(),canvas=document.createElement('canvas');
   canvas.width=1408;canvas.height=576;
