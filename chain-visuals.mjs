@@ -6,6 +6,9 @@ const {lerp,smoothstep}=T.MathUtils;
 const sinBeat=(progress,moving)=>moving?Math.sin(progress*Math.PI):0;
 export const beanstalkHeight=3.05;
 
+// The puzzle decides which handoffs work. Stage them here with exaggerated
+// objects that travel from the actual toy or mouth to the next child. Give
+// players a concrete thing to follow through the crowd, even in a failed move.
 export function createChainVisuals(root){
   const group=new T.Group();
   group.name='Chain reactions';
@@ -467,6 +470,8 @@ export function createChainVisuals(root){
       }
     }
   }
+  // After the sightline check passes, stage the payoff at the winning child.
+  // The scene can then show the same object from the driver's seat.
   function award({kind,child,head,source,pot,time}){
     clear();
     const yaw=child.turn*Math.PI/2;

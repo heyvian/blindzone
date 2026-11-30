@@ -66,6 +66,8 @@ export function makeGameAudio(soundButton){
     compressor.threshold.value=-16;
     compressor.ratio.value=4;
     compressor.connect(audio.destination);
+    // Keep the score separate so the phone can duck it as the dialogue ramps
+    // up. The shared master handles mute and browsers that suspend audio.
     master=connectGain(compressor,0);
     music=connectGain(master,0);
     effects=connectGain(master,1);
@@ -200,6 +202,8 @@ export function makeGameAudio(soundButton){
     }
   }
   function phone(beat,variation){
+    // Early syllables sound like a conversation. Layer in engine-like tones
+    // as patience runs down, giving later levels another cue for departure.
     if(!audio||!allowed())return;
     stopPhone();
     phoneBus=connectGain(effects,1);

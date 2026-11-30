@@ -1,5 +1,7 @@
 // Exterior dimensions and procedural model estimates are in inches.
 // Hood, driver, and shape details are estimates unless individually field-measured.
+// Cone distances are reporting references. The game computes its own
+// sightline from the modeled hood and seated eye so custom setups can use it too.
 export const vehicles = [
   ["2023 Chevrolet Suburban",225.7,81.1,75.7,134.1,39,51,55,70,66,84,33,19,0.13,"suv",5858414,null,"https://www.gmenvolve.com/content/dam/gmenvolve/na/us/english/index/guides/02-pdfs/2023MY-GM-Fleet-Guide-US-iPDF.pdf"],
   ["2016 Cadillac Escalade",203.9,80.5,74.4,116,39,50,52,70,66,83,33,19,0.17,"suv",5794432,122,"https://www.cadillac.com/content/dam/cadillac/na/us/english/index/downloads/vehiclebrochures/brochures/2016/2016-cadillac-escalade-brochure.pdf"],

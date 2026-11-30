@@ -177,6 +177,8 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   text-transform: uppercase;
 }
 .stage .field-label { color: var(--console-muted); }
+/* Give the timed puzzle the full width. Vehicle measurements stay in the
+   sandbox, where players can vary the hood and seated eye. */
 .layout:is([data-home], [data-puzzle]) { grid-template-columns: minmax(0, 1fr); }
 .layout[data-home] :is(#vehicleSetup, #packingControls, #sceneVehicle, .readout, .score),
 .layout[data-puzzle] .readout { display: none; }
@@ -469,6 +471,7 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 .ending-caption[data-impact=true] { border-left-color: var(--red); }
 .ending-caption strong, .ending-caption span { display: block; }
 .ending-caption strong { margin-bottom: 3px; font: 700 1.53rem/1.03 var(--display); }
+/* Keep the driver's line over the dashboard, below the view of the driveway. */
 .ending-caption[data-driver] {
   left: 50%;
   bottom: clamp(8px, 2.5vh, 18px);
@@ -769,6 +772,8 @@ input[type=number] { width: 100%; min-height: 36px; padding: 7px; border: 1px so
   #puzzleRotateInstruction { font-size: .92rem; }
 }
 
+/* Both fullscreen paths use the same board layout. A reserved controls area
+   keeps guidance and buttons from covering the in-scene aim markers. */
 body:has(.stage[data-immersive]) { overflow: hidden; overscroll-behavior: none; }
 main:has(.stage[data-immersive]) > :not(.layout) { visibility: hidden; }
 .stage:is([data-immersive], :fullscreen) {

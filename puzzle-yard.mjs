@@ -16,6 +16,8 @@ const shoulderSlots=[[2.03,-.55],[-2.10,-.35],[2.14,.80],[-2.13,.92]];
 const lawnSlots=[[2.9,-2.05],[-2.91,-1.17],[3.11,-.92],[-3.05,-.16],[2.97,.16],
   [-2.98,.82],[3.12,1.20],[-3.15,1.83],[2.98,2.26],[-3.03,2.78]];
 
+// Yard toys record discovered reactions around the edges of the driveway.
+// Using the child's index keeps one reward per discovery across backtracks.
 export function makePuzzleYard(){
   const group=new T.Group(),found=new Map();
   group.name='Puzzle yard toys';

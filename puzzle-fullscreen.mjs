@@ -1,3 +1,6 @@
+// Short, wide layouts leave more space for the driveway and aim markers.
+// CSS fills the viewport immediately. Native fullscreen and orientation
+// locking are offered when the browser permits them on the same gesture.
 export function createPuzzleFullscreen(stage,button){
   let available=false,immersive=false;
   let entering=false,leaving=false,wasNative=false;

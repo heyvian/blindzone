@@ -22,11 +22,12 @@ import {makePuzzleYard} from './puzzle-yard.mjs';
 import {namedCast} from './named-cast.mjs';
 import {styleCharacterPart,addCharacterClothes} from './character-clothes.mjs';
 
-// The player stages the scene, then takes the driver's seat to see the same
-// space from a fixed eye point. The toy-like ending delivers the satire.
-// All 3D modes share a metric coordinate system: the front of the hood is Z=0,
-// positive Z is forward, and the pavement is Y=0. Keep visual effects out of
-// that geometry so they cannot change which children count as hidden.
+// The campaign asks players to get one child into the driver's view before
+// the driver leaves. The packing sandbox asks how much play can disappear
+// below the same hood. Switching cameras shows the same space to both sides.
+// All modes build the scene in metres, with the front of the hood at Z=0,
+// positive Z forward, and pavement at Y=0. The hood, seated eye and posed
+// bodies determine visibility. Animation and yard decoration stage the joke.
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
@@ -150,6 +151,8 @@ function box(group,w,h,d,x,y,z,mat) {
   return mesh;
 }
 function clear(group) {
+  // A redraw owns its generated geometry. Shared body shapes and toy
+  // primitives stay in their module caches for the next child or round.
   group.traverse(mesh => {
     if (mesh.geometry && mesh.geometry !== sphere && !mesh.geometry.userData.reusable) mesh.geometry.dispose();
   });
@@ -171,8 +174,10 @@ function pieceEnvelope(piece,turn){
   return piece.envelopes[turn]={left:Math.min(...parts.map(p=>p.x-p.w)),right:Math.max(...parts.map(p=>p.x+p.w)),
     near:Math.min(...parts.map(p=>p.z-p.d)),far:Math.max(...parts.map(p=>p.z+p.d))};
 }
-// Test the entire posed body, including hair, against the wedge. The stored
-// support values make this affordable for repeated move and combo searches.
+// Compare the whole posed body with the sloping sightline. Project each part
+// along the wedge plane's normal, so a foot or a lock of hair at the far end
+// can break the silhouette even when the child's centre fits. The cached
+// result depends on the pose, heading and sightline slope.
 function fits(target,piece) {
   const {x,z,base,turn=0}=target;
   const hull=pieceEnvelope(piece,turn);
@@ -515,9 +520,10 @@ function showVehicleData() {
 const displayDepth = 9;
 let forwardSlope = -Infinity;
 
-// Stretch the steepest ray from the seated eye across a straight strip as wide
-// as the hood. The game is about the frontal blind area; side visibility and
-// head turns do not enter the placement score.
+// Find the ray tangent to the rendered hood in the plane directly ahead of
+// the seated eye. The highest slope clears every point on that slice. Extend
+// the result across the hood's width to model forward visibility as one strip.
+// Dragging to look around changes the camera while the scoring eye stays fixed.
 function drawWedge() {
   const origin=eye();
   forwardSlope=-Infinity;
@@ -868,6 +874,8 @@ function addBucket(rig,piece) {
   return splash;
 }
 function reachArm(shoulder,target,pole,upper,lower) {
+  // Clamp the wrist to the two-bone reach before locating the elbow. The pole
+  // chooses which way the elbow bends so reaching hands stay on their toys.
   const delta=target.clone().sub(shoulder);
   const distance=Math.min(upper+lower-.001,Math.max(Math.abs(upper-lower)+.001,delta.length()));
   const axis=delta.normalize();
@@ -1649,6 +1657,9 @@ function* puzzleTargets(piece){
   }
 }
 function puzzleFinishPose(piece,level,others){
+  // The payoff needs a real break in the sightline. Usually the last child
+  // needs room to rise. Solveig's planted stem crosses the same plane while
+  // she stays on the ground.
   const goal=level.actors.at(-1);
   if(goal.payoff==='beanstalk'){
     const pot=atJoint({piece,target:piece},v(piece.toyX,piece.bottom+.07,piece.toyZ));
@@ -1661,6 +1672,9 @@ function puzzleFinishPose(piece,level,others){
 }
 function makePuzzleLayout(level){
   const rng=seededRandom(level.seed);
+  // Fit the authored actors at rest and in their reserved turns before
+  // adding extras. Reserve the goal's standing or jumping space as well,
+  // so the crowded driveway leaves a way to perform the final reaction.
   const planned=[],solution=[];
   const activeToys=new Set(Object.values(reactionProps));
   function puzzlePerson(type,pose,kind,character){
@@ -1711,7 +1725,8 @@ function makePuzzleLayout(level){
     if(traceReaction(branch).next!==to)return null;
     links.push([from,to]);
   }
-  // Keep the solution and bonus links available while packing the crowd.
+  // Adding a closer bystander can push a needed target out of the four aim
+  // markers. Keep both the winning route and intentional dead ends reachable.
   const connected=board=>links.every(([from,to])=>nearbyTargets(board,from,from-1).includes(to));
   if(!connected(planned))return null;
   function reserveBystander(piece,target){
@@ -1871,6 +1886,8 @@ function updatePuzzleYardProgress(){
   $('puzzleYardStar').hidden=!full;
 }
 function discoverPuzzleToys(indices,inputProp){
+  // Backtracking can undo an aim, while the yard keeps the credit for an
+  // activated child. Exploring a dead end can still earn the yard star.
   const before=puzzle.discovered.size;
   for(const index of indices){
     if(index===puzzle.startIndex||puzzle.discovered.has(index))continue;
@@ -2079,6 +2096,9 @@ function beginPuzzlePreview({from,to,kind}){
     source.puzzleOutput?.startsWith('foam')?volume*.58:volume);
 }
 function recomputePuzzlePath(time,shot=false){
+  // Trace from the starter after each aim. The reachable path drives colour,
+  // the next selected child and the trail. Preview the latest handoff so
+  // players can see the effect of each experiment immediately.
   const plan=traceReaction(parked);
   const last=plan.steps.at(-1);
   const target=parked[last?.to];
@@ -2201,6 +2221,8 @@ function finishPuzzle(time){
 function tickPuzzle(time){
   if(!puzzle||puzzle.phase==='left')return;
   if(puzzle.phase==='intro'){
+    // Give the player the overview and starter close-up before spending any
+    // of the driver's patience. The deadline then governs when aims count.
     puzzle.introAt??=time;
     if(time-puzzle.introAt<760)return;
     if(!puzzle.follow)followPuzzleChild(performance.now(),530);
@@ -2230,6 +2252,8 @@ function tickPuzzle(time){
     return;
   }
   updatePuzzleCall(1-(puzzle.deadline-time)/(puzzle.level.seconds*1000));
+  // Compare scheduled times so a single late frame observing both events
+  // still gives the win to a final reaction that completed before departure.
   if(puzzle.winAt!=null&&time>=puzzle.winAt&&puzzle.winAt<puzzle.deadline){
     finishPuzzle(time);
     return;
@@ -2737,6 +2761,8 @@ function movePlayingArm(arm,target){
   const [joint,hand]=reachArm(shoulder,target,upper,upper.length(),lower.length());
   upperNode.quaternion.setFromUnitVectors(upper.clone().normalize(),joint.clone().sub(shoulder).normalize());
   handNode.position.copy(joint);
+  // Keep the solved wrist position intact. Held props use the returned point
+  // to follow the palm when a reach has been clamped.
   handNode.quaternion.setFromUnitVectors(lower.clone().normalize(),hand.clone().sub(joint).normalize());
   return hand;
 }
@@ -3094,6 +3120,8 @@ function startEnding(){
   const roadside=route?curbsideProps.map(prop=>({...prop,
     impact:firstDepartureContact(route,prop,{width,length:Math.max(inch(profile.length),sizes.length+.85)}),struck:false})):[];
   ending={paths,route,wheelbase,marks,roadside,lastPhysics:0,phaseAt:performance.now(),phase:'count',reduced:reducedMotion.matches};
+  // Campaign players have just seen the crowded driveway. On timeout, cut
+  // straight to what the driver can see. The sandbox first shows its count.
   if(puzzle?.phase==='left'){
     showEndingGlance(ending.phaseAt);
     return;
@@ -3226,6 +3254,8 @@ function tickEnding(time){
     ending.phaseAt=time;
     swapInflatables();
   }
+  // Give the stationary glance its own clock. The moving cockpit and the
+  // exterior shot then share one drive clock, including the curb impacts.
   const t=ending.reduced?ending.route.completeAt:(time-ending.phaseAt)/1000;
   if(driver&&t>=departureCutAt){
     driver=false;
@@ -3698,6 +3728,8 @@ function restartAlignment() {
   refresh();
 }
 function setMode(next) {
+  // Each view starts from the same metre-scale board. Camera alignment or a
+  // tracked floor pose then places that board relative to the real vehicle.
   clearEnding();
   mode = next;
   if(next!=='3d'){camera.fov=49;camera.updateProjectionMatrix();}
@@ -3789,6 +3821,8 @@ function markCamera(x,y) {
   }
 }
 function alignCamera() {
+  // The two screen marks set translation and apparent hood width at one
+  // chosen depth. This is a fixed overlay, so moving the phone loses alignment.
   const middle = marks[0].clone().lerp(marks[1],.5);
   camera.position.set(0,0,0);
   camera.rotation.set(0,0,0);
@@ -3901,6 +3935,8 @@ $('xrTap').onclick = () => {
       return;
     }
     const across=marks[1].clone().sub(marks[0]);
+    // XR hits carry world coordinates. Use their horizontal separation to
+    // measure the hood and their midpoint to anchor the pavement plane.
     across.y=0;
     const width=across.length();
     if(width<.6 || width>3.2 || Math.abs(marks[1].y-marks[0].y)>.2) {
@@ -3970,6 +4006,8 @@ renderer.setAnimationLoop((time,frame) => {
       aim(point && point.z>=-.35 && point.z<=displayDepth+1 ? point : null);
     }
   }
+  // Resolve moves, deadlines and endings before applying the visual reactions
+  // and projecting the UI through the updated camera.
   tickAuto(time);
   tickMoveCheck();
   tickNextCheck();

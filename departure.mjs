@@ -10,9 +10,9 @@ export function wheelPosition(car,x,z){
   return {x:car.x+x*cos+z*sin,z:car.z-x*sin+z*cos};
 }
 
-// Integrate the rear axle at a fixed rate, then sample the same drive at any
-// render speed. Demand comes from the turn into the right lane. Tyre grip
-// limits how quickly the car can follow it while the driver brakes.
+// Integrate the rear axle at a fixed rate so both camera shots and replays
+// share one route. The driver aims for the right lane, enters too fast and
+// runs wide when the turn asks for more grip than the tyres can supply.
 export function createDeparture({wheelbase,frontAxle,halfWidth,track,nearEdge,laneZ,curbZ,roadY=0,sidewalkY=.058}){
   const step=1/120,completeAt=5.25,rearAxle=frontAxle+wheelbase;
   const turnIn=nearEdge-.15-wheelbase;
@@ -60,8 +60,8 @@ export function createDeparture({wheelbase,frontAxle,halfWidth,track,nearEdge,la
     acceleration=damp(acceleration,clamp((targetSpeed-speed)*3,-5.8,maxAcceleration),.13);
     speed=Math.max(0,speed+acceleration*step);
 
-    // Look down the lane. Once the car runs wide, this aim moves the car back
-    // toward the lane centre as grip returns, without a second outward turn.
+    // Steer toward a point down the lane. Braking brings the car back within
+    // its grip limit, allowing the same steering to recover toward the centre.
     const heading=Math.PI/2+Math.atan2(rearZ-laneZ,8.3);
     const laneSteer=Math.atan(wheelbase*(heading-yaw)*2.1/Math.max(speed,2.2));
     steer=damp(steer,turning?clamp(laneSteer,-.25,cornerSteer):0,.15);

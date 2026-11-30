@@ -21,6 +21,8 @@ export function distanceBetween(source,target){
 }
 
 export const aimReach=1.02;
+// Offer the four nearest children in range. The previous child is excluded
+// from these slots because the UI gives backtracking its own marker.
 export function nearbyTargets(actors,from,previous){
   return actors.flatMap((target,index)=>{
     if(index===from||index===previous)return [];
@@ -29,7 +31,15 @@ export function nearbyTargets(actors,from,previous){
   }).sort((a,b)=>a.distance-b.distance).slice(0,4).map(({index})=>index);
 }
 
-// Coordinates and the space reserved for turns are in metres from the bumper.
+// Each level starts at actors[0] and ends at its last actor. A child's kind
+// defines the outgoing reaction and default toy. Named kids can bring their
+// signature props. The next child must accept the outgoing signal. A decoy
+// can change that signal, like a beach ball rolling away too softly to topple
+// wooden blocks.
+// Coordinates are metres from the bumper. Turns reserve room for poses, and
+// seconds set the driver's patience independently of the vehicle's geometry.
+// The small-car tutorial teaches one handoff. Later vehicles hide larger
+// crowds, with longer chains and dead ends to read under time pressure.
 export const puzzles=[
   {name:'Tutorial · Camry',vehicle:'2014 Toyota Camry',seconds:60,seed:184,actors:[
     {name:'Fawn',character:'fawn',kind:'tablet',x:-.37,z:.70,turn:2,
@@ -202,6 +212,8 @@ export const puzzles=[
   ],detours:[{from:'Kelly',to:'Bea'},{from:'Ellis',to:'Milo'}]}
 ];
 
+// Choose the errand and its prop once per call. Recurring details make the
+// improvised lines sound like one conversation as the driver gets impatient.
 export function phoneCall(random=Math.random){
   const pick=list=>list[Math.floor(random()*list.length)];
   const [event,prop,delay]=pick([

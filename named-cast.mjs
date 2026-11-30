@@ -1,3 +1,6 @@
+// Keep recurring kids recognizable across vehicles. Their signature toys
+// can become part of a level's chain, while their lines give them an ordinary
+// afternoon and a personality of their own.
 export const namedCast={
   solveig:{name:'Solveig',type:3,prop:'seedlings',action:'Potting little trees',
     lines:[

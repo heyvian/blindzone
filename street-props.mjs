@@ -94,6 +94,8 @@ function wheelieBin(){
   }
   return group;
 }
+// The sign and bin stand at fixed spots on the sidewalk. The departing car's
+// swept path determines when it clips them, so the wide turn causes the gag.
 export function makeDepartureProps(curbZ,sidewalkY){
   return [
     {kind:'sign',group:warningFigure(),x:4.25,z:curbZ+.18,radius:.25},

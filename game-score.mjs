@@ -45,6 +45,8 @@ export function createScore({audio,bus,tone,noise}){
   }
 
   function schedule(){
+    // Schedule a little ahead on the audio clock so a busy driveway render
+    // can miss a screen frame while the beat keeps playing.
     const now=audio.currentTime;
     if(next<now-.1)next=now+.025;
     while(next<now+.15){

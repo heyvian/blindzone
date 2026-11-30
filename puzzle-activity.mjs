@@ -23,6 +23,8 @@ function markerTexture(){
   return texture;
 }
 
+// Colour shows which children the current chain has reached. The ring and
+// movement reinforce that state through lighting changes and on small screens.
 export function createPuzzleActivity(){
   const actors=new Map();
   const mutedMaterials=new Map();
