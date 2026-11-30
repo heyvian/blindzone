@@ -7,7 +7,7 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 export const propSizes={
   ball:[.22,.22,.22],truck:[.19,.145,.27],doll:[.15,.08,.23],
   book:[.23,.055,.18],chalk:[.16,.038,.15],blocks:[.24,.13,.19],
-  dinosaur:[.145,.16,.25],boat:[.15,.13,.22],pinecone:[.105,.105,.12],
+  dinosaur:[.145,.16,.25],balloon:[.13,.22,.13],boat:[.15,.13,.22],pinecone:[.105,.105,.12],
   pinwheel:[.13,.19,.085],plane:[.20,.09,.15],bubbles:[.079,.14,.08],
   binoculars:[.14,.071,.096],bucket:[.24,.24,.24],blaster:[.085,.15,.29],
   scooter:[.30,.61,.66],trike:[.44,.56,.68],bike:[.40,.77,.95],
@@ -129,6 +129,13 @@ export function makeProp(kind,paint=coral,scale=1) {
       round(paint,0,.049,-.088,.024,.019,.042).rotateX(-.35);
       for(const x of [-.026,.026])for(const z of [-.027,.036])round(blue,x,.027,z,.017,.028,.024);
       for(let i=0;i<4;i++)mesh(triangle,gold,0,.114-i*.008,-.016-i*.018,.017,.033,.013);
+      break;
+    case 'balloon':
+      round(paint,0,.148,0,.064,.071,.062);
+      round(paint,0,.075,0,.017,.012,.015);
+      round(cream,-.028,.178,.050,.011,.019,.005).rotateZ(-.36);
+      rod(cream,[0,.067,0],[.012,.039,-.006],.003);
+      rod(cream,[.012,.039,-.006],[-.009,.003,.004],.003);
       break;
     case 'boat':
       round(paint,0,.021,0,.070,.022,.103);

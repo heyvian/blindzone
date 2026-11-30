@@ -26,6 +26,11 @@
 <section class="stage" aria-label="Game">
   <div class="stage-head"><strong id="sceneVehicle">2016 Cadillac Escalade</strong><div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" class="primary" aria-pressed="false">Driver’s view</button></div></div>
   <div id="queuePanel" class="queue-panel"><span class="field-label">Next up</span><ol id="queue" aria-label="Upcoming children"></ol></div>
+  <div id="puzzleHeader" class="puzzle-header" hidden>
+    <div><label for="puzzleLevel" class="field-label">Puzzle</label><select id="puzzleLevel"></select></div>
+    <div id="puzzlePressure" aria-label="Driver’s phone call" role="status"><span id="puzzleCaller"></span><strong id="puzzleDriver"></strong></div>
+    <label id="puzzlePatience">Patience <meter id="patience" min="0" max="1" low=".3" high=".7" optimum="1" value="1"></meter></label>
+  </div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
     <div class="score"><output id="score">0</output><div><span>kids hidden</span><small id="bestScore"></small></div></div>
@@ -38,8 +43,8 @@
     <section id="roundIntro" class="round-screen" aria-labelledby="roundIntroTitle" hidden>
       <div class="round-card">
         <h3 id="roundIntroTitle">How much can a hood hide?</h3>
-        <p>Fit as many kids as you can inside the green wedge. Then take the driver’s seat and see what disappears.</p>
-        <div class="row"><button id="startRound" class="primary">Start round</button><button id="startDemo">Watch auto-fill</button></div>
+        <p>The driveway is full and the driver is on the phone. Set off a chain reaction to get one kid into view before the car pulls away.</p>
+        <div class="row"><button id="startPuzzle" class="primary">Play puzzle</button><button id="startRound">Start packing</button><button id="startDemo">Watch auto-fill</button></div>
       </div>
     </section>
     <section id="roundReview" class="round-screen" aria-labelledby="roundReviewTitle" hidden>
@@ -60,7 +65,17 @@
     <button id="touchPlace" class="primary" disabled>Place</button>
   </div>
   <div class="readout"><span class="signal" id="visibility">Hood blind zone</span><span id="distance"></span></div>
-  <div class="dock">
+  <div class="dock" id="puzzleControls" hidden>
+    <p id="puzzleGoal"></p>
+    <div id="puzzleCast" class="puzzle-cast" role="group" aria-label="Turn a child"></div>
+    <div class="row">
+      <button id="puzzleRun" class="primary">Run chain</button><button id="puzzleNext" class="primary" hidden>Next puzzle</button>
+      <button id="puzzleRetry">Retry layout</button><button id="leavePuzzle">Packing game</button>
+    </div>
+    <p id="puzzleStatus" role="status"></p>
+    <p id="puzzleTrail" hidden></p>
+  </div>
+  <div class="dock" id="packingControls">
     <div class="round-tools">
       <div class="piece-row"><div><span id="pieceLabel" class="field-label">Child in play</span><strong id="next">Standing</strong><small id="activity"></small></div>
         <div class="row"><button data-stance>Change pose <kbd>R</kbd></button><button data-rotate>Rotate <kbd>Q</kbd></button></div>
@@ -79,7 +94,7 @@
     <details><summary>Controls &amp; playgroups</summary><p>On touch, tap or drag to aim, then lift your finger. Use Pose and Rotate with the ghost in place, then tap Place. Pinch the 3D scene to zoom and drag outside the wedge to orbit.</p><p>With a mouse, point at the pavement and click to place, or press Space while the scene is focused. Use R to change pose, Q to rotate, and the wheel to zoom. In Driver’s view, drag to look around from the seat.</p><p><strong>Find a move</strong> checks poses, rotations, and ways to share toys. It shows a ghost you can place or leave. <strong>Find playgroup</strong> looks for a child already on the ground who can share a toy with the next child. You can also aim beside a playmate yourself.</p><p>The round ends when the next child runs out of moves or you choose Let the driver leave. The potential shown at the end is the best score found by two practice runs with the same queue and setup, or your score if it was higher.</p></details>
   </div>
 </section>
-<aside class="panel" aria-label="Vehicle setup">
+<aside class="panel" id="vehicleSetup" aria-label="Vehicle setup">
   <div class="panel-block"><h3>Vehicle setup</h3>
     <label>Parked vehicle<select id="preset"></select></label>
     <label>Driver height<select id="difficulty"><option value="easy">Easy · shorter driver</option><option value="medium" selected>Medium · average-height driver</option><option value="hard">Hard · taller driver</option></select></label>

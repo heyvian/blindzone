@@ -245,6 +245,29 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   background: #2e3c35;
   border-color: #677568;
 }
+.layout[data-puzzle] { grid-template-columns: minmax(0, 1fr); }
+.puzzle-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--console-border);
+}
+.puzzle-header .field-label { margin-inline-end: 6px; }
+#puzzlePressure { flex: 1 1 230px; font-size: .82rem; }
+#puzzlePressure span, #puzzlePressure strong { display: block; }
+#puzzlePressure span { color: var(--console-muted); }
+#puzzlePressure[data-urgent] strong { color: var(--red); }
+#puzzlePatience { display: grid; gap: 2px; color: var(--console-muted); font-size: .76rem; }
+#patience { width: 90px; height: 12px; }
+#puzzleGoal, #puzzleStatus { font-size: .88rem; }
+#puzzleStatus { color: var(--console-muted); }
+#puzzleTrail { color: var(--yellow); font-size: .8rem; overflow-wrap: anywhere; }
+#puzzleCast { display: flex; gap: 7px; overflow-x: auto; padding: 3px 4px 6px; }
+#puzzleCast button { flex: none; }
+#puzzleCast button[aria-pressed="true"] { color: var(--yellow); }
 .queue-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-age {
   display: grid;
