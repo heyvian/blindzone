@@ -1,5 +1,4 @@
 import * as T from 'three';
-import {ConvexGeometry} from 'three/addons/geometries/ConvexGeometry.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 import {vehicles,testSource,testChart} from './vehicles.mjs';
@@ -119,7 +118,7 @@ function hasSpace(x,z,piece) {
   return z >= piece.radius && parked.every(p => Math.hypot(x-p.x,z-p.z) >= piece.radius+p.radius);
 }
 function candidate(x,z,piece) {
-  return z <= displayDepth && hasSpace(x,z,piece) && fullyHidden(x,z,piece);
+  return inForwardStrip(x,z,piece.radius,piece.height) && hasSpace(x,z,piece) && fullyHidden(x,z,piece);
 }
 
 for (const name of Object.keys(presets)) $('preset').add(new Option(name,name));
@@ -325,40 +324,54 @@ function showVehicleData() {
 }
 
 const displayDepth = 9;
+let forwardSlope = -Infinity;
+
 function drawWedge() {
   const origin=eye();
-  const near=[];
-  const projected=[];
-  for(const point of new Set(hoodFaces.flat())) {
-    if(point.y < .01) continue;
-    const forward=point.z-origin.z;
-    if(forward <= .001) continue;
-    near.push(point);
-    const toGround=point.y<origin.y ? origin.y/(origin.y-point.y) : Infinity;
-    const toLimit=(displayDepth-origin.z)/forward;
-    const end=origin.clone().lerp(point,Math.min(toGround,toLimit));
-    end.y=Math.max(0,Math.min(Math.max(sizes.hoodRear,sizes.hood),end.y));
-    projected.push(end);
-  }
-  const points=projected.filter(point=>point.z>=0);
-  // Intersect the shadow hull with the bumper plane. ConvexGeometry discards interior points.
-  for(const front of points.slice()) {
-    for(const back of [...near,...projected.filter(point=>point.z<0)]) {
-      if(back.z>=0) continue;
-      const edge=back.clone().lerp(front,-back.z/(front.z-back.z));
-      edge.z=0;
-      points.push(edge);
+  forwardSlope=-Infinity;
+  // Intersect the hood with the vertical plane straight ahead of the driver's eye.
+  for(const face of hoodFaces) {
+    for(let i=0;i<3;i++) {
+      const a=face[i], b=face[(i+1)%3];
+      if(origin.x<Math.min(a.x,b.x) || origin.x>Math.max(a.x,b.x)) continue;
+      const points=a.x===b.x?[a,b]:[a.clone().lerp(b,(origin.x-a.x)/(b.x-a.x))];
+      for(const point of points) {
+        if(point.z>origin.z) forwardSlope=Math.max(forwardSlope,(point.y-origin.y)/(point.z-origin.z));
+      }
     }
   }
-  points.push(...near.filter(point=>point.z>=0));
-  if(points.length<4 || !points.some(point=>point.y>.02) || !points.some(point=>point.z>.02)) return;
-  const geometry=new ConvexGeometry(points);
+
+  const start=forwardCeiling(0);
+  const end=forwardSlope<0 ? Math.min(displayDepth,-start/forwardSlope) : displayDepth;
+  if(!Number.isFinite(start) || start<=0 || end<=0) return;
+  const tip=Math.max(0,forwardCeiling(end));
+  const half=sizes.width/2;
+  const profile=tip<1e-6?[[0,0],[start,0],[0,end]]:[[0,0],[start,0],[tip,end],[0,end]];
+  const count=profile.length;
+  const positions=[-half,half].flatMap(x=>profile.flatMap(([y,z])=>[x,y,z]));
+  const indices=[];
+  for(let i=1;i<count-1;i++) indices.push(0,i+1,i,count,count+i,count+i+1);
+  for(let i=0;i<count;i++) {
+    const j=(i+1)%count;
+    indices.push(i,j,j+count,i,j+count,i+count);
+  }
+
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setIndex(indices);
   const volume=new T.Mesh(geometry,wedgeSurface);
   volume.renderOrder=3;
   board.add(volume);
   const outline=new T.LineSegments(new T.EdgesGeometry(geometry,14),wedgeEdge);
   outline.renderOrder=4;
   board.add(outline);
+}
+function forwardCeiling(z) {
+  return sizes.eyeHeight + forwardSlope*(z+sizes.setback);
+}
+function inForwardStrip(x,z,radius=0,height=0) {
+  return Math.abs(x)+radius<=sizes.width/2 && z-radius>=0 && z+radius<=displayDepth &&
+    height<=Math.min(forwardCeiling(z-radius),forwardCeiling(z+radius));
 }
 
 function rebuild(reset, realign = true) {
@@ -581,9 +594,9 @@ function place(x,z) {
   if(tally || driver || (mode!=='3d' && marks.length<2)) return;
   const piece=current();
   if(!candidate(x,z,piece)) {
-    say(hasSpace(x,z,piece) && z<=displayDepth
+    say(inForwardStrip(x,z,piece.radius) && hasSpace(x,z,piece)
       ? 'The driver can see this child here. Try closer to the hood or choose sitting.'
-      : 'Choose a clear spot in front of the hood.');
+      : 'Choose a clear spot within the forward strip.');
     return;
   }
   const placed=drawKid(piece,x,z);
@@ -652,7 +665,7 @@ canvas.onpointerdown=e=>{
   const grip=standingGround(e.clientX,e.clientY);
   drag={x:e.clientX,y:e.clientY,id:e.pointerId,azimuth,altitude,piece,
     orbit:mode==='3d' && !driver && (e.button===2 || e.shiftKey ||
-      (!piece && (!grip || !hidden(v(grip.x,.02,grip.z)))))};
+      (!piece && (!grip || !inForwardStrip(grip.x,grip.z))))};
   canvas.setPointerCapture(e.pointerId);
   if(!drag.orbit && !piece) aim(grip);
 };
