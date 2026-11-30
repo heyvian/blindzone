@@ -10,6 +10,11 @@
 .speech{position:absolute;z-index:14;max-width:min(17rem,78%);transform:translate(-50%,-100%);padding:.53rem .72rem;background:#f7f7ef;color:#162128;border-radius:12px;box-shadow:0 3px 18px #0006;font-weight:700;pointer-events:none}.speech.aiming::after{content:'';position:absolute;top:100%;left:50%;border:7px solid transparent;border-top-color:#f7f7ef}.ar-score #xrSpeech{margin-top:.38rem;display:block;font-size:.92rem}
 .combo-hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);z-index:12;background:#173047;color:#b9eaff;padding:.42rem .65rem;border-radius:8px;font-weight:700;pointer-events:none;text-align:center}.ar-controls #xrComboHint{color:#b9eaff;font-weight:700}
 </style>
+<style>
+#overview{position:absolute;top:12px;right:12px;background:#17242ded}
+.combo-hint{max-width:calc(100% - 24px);width:max-content;font-size:.91rem}
+#tally:not([hidden]){padding:.75rem;border-left:3px solid #d5fd69;background:#182128}
+</style>
 <main>
 <header><h1>The Blind Zone</h1></header>
 <div class="layout">
@@ -17,6 +22,7 @@
 <div class="screen" id="screen">
 <video id="video" muted playsinline hidden></video>
 <div class="score"><output id="score">0</output> kids hidden</div>
+<button id="overview" hidden>View whole wedge</button>
 <div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
 <span class="cross" id="cross" hidden aria-hidden="true"></span>
 <button id="placement" class="primary" hidden></button>
@@ -25,14 +31,14 @@
 <p id="status" role="status">Aim the ghost and click or tap to place. R or right-click changes pose.</p>
 <div class="row"><strong id="next"></strong><button data-stance>Change pose</button><button data-skip>Next child</button><button data-pack>Place in open space</button><button data-combo>Find combo</button></div>
 <div class="row"><button id="driver" aria-pressed="false">Driver’s view</button><button data-auto>Auto-fill wedge</button><button data-finish>Show tally</button><button data-reset>Reset</button></div>
-<small><strong>How combos work</strong> · Place a child lying down close to the hood. Switch the next child to lying down or sitting, then select Find combo. A blue ring marks the partner. To try it by hand, aim at a lying child to stack, or beside a child who’s playing to tuck into a shared space.</small><p id="tally" hidden></p>
+<small>How many children can fit in front of this parked car before the driver sees one? Aim near a playmate to preview a shared activity. Select <strong>Find combo</strong> to see both children’s poses, then <strong>Place combo</strong> to keep them. A pair lying down can make room for a third rider.</small><p id="tally" hidden></p>
 </div>
 </section>
 <aside class="panel" aria-label="Vehicle setup">
 <h2>Set up your vehicle</h2>
 <label>Vehicle preset<select id="preset"></select></label>
 <label>Difficulty<select id="difficulty"><option value="easy">Easy · shorter driver</option><option value="medium" selected>Medium · average-height driver</option><option value="hard">Hard · taller driver</option></select></label>
-<small>Easy and Hard shift the seated eye height by 2½ in from Medium. Enter your measured eye height to use it as the baseline.</small>
+<small>Easy and Hard move the eyes 2½ in below or above Medium. The default eye point is estimated 10 in below the exterior roof (8½ in for the sedan). Enter your seated eye height for a personal comparison.</small>
 <div class="row"><button id="ar" class="primary" disabled>Start AR</button><button id="camera" disabled>Use camera</button></div>
 <small id="mode">3D demo · playable without a camera</small><small>For your vehicle, measure the hood and seated driver’s eye before starting AR. Android WebXR anchors the result to level pavement. The camera overlay uses the two hood marks for approximate alignment.</small>
 <button id="scan" hidden>Suggest a vehicle preset</button>

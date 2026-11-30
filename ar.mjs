@@ -5,7 +5,8 @@ import {makeNeighborhood} from './neighborhood.mjs';
 import {traceSilhouette} from './silhouette.mjs';
 
 import {vehicles,testSource,testChart} from './vehicles.mjs';
-import {exterior,lampShapes,rearShapes} from './exterior.mjs';
+import {exterior} from './exterior.mjs';
+import {buildCoachwork,outdoorReflections} from './coachwork.mjs';
 
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
@@ -28,8 +29,11 @@ let baselineEye=0;
 let parked = [], nextPerson, deck = [], pose = 0, tally = false, driver = false;
 let azimuth = .66, altitude = .42, mode = '3d', stream, marks = [], session, hitSource, hit;
 let groundY = 0, calibration = 0;
+let groupFocus=null;
 
 const scene = new T.Scene();
+scene.environment=outdoorReflections();
+scene.environmentIntensity=.65;
 const root = new T.Group();
 const model = new T.Group();
 const driverAvatar=new T.Group();
@@ -63,14 +67,14 @@ const ray = new T.Raycaster();
 const carryPlane = new T.Plane(v(0,1,0),0);
 const material = (color, options={}) => new T.MeshStandardMaterial({color,side:T.DoubleSide,...options});
 const paint = new T.MeshPhysicalMaterial({color:0x54748e,side:T.DoubleSide,roughness:.37,metalness:.26,clearcoat:.74,clearcoatRoughness:.26});
-const glass = material(0x36596e,{transparent:true,opacity:.41,depthWrite:false});
-const headlamp=material(0xe9f7ff);
+
+
 const tailLamp=material(0xeb3839);
 const alloy=material(0x9aa6ac);
 const brightTrim=material(0xc0c5c8,{metalness:.52,roughness:.28});
 const bumperTrim=material(0x283138);
-const goldBadge=material(0xc29b42,{metalness:.48});
-const plate=material(0xb3b7ad);
+
+
 const tanSeat=material(0x9f7350),clothSeat=material(0x484b50),dashMaterial=material(0x22262c);
 const displayMaterial=material(0x48788d,{emissive:0x183348,emissiveIntensity:.53});
 const driverClothes=material(0x447784);
@@ -105,28 +109,25 @@ function clear(group) {
   group.clear();
 }
 function eye() { return v(sizes.offset,sizes.eyeHeight,-sizes.setback); }
-const sightRay=new T.Ray();
-const intersection=v();
-function hidden(point) {
-  sightRay.origin.copy(eye());
-  sightRay.direction.copy(point).sub(sightRay.origin);
-  const distance=sightRay.direction.length();
-  sightRay.direction.normalize();
-  return hoodFaces.some(([a,b,c]) =>
-    sightRay.intersectTriangle(a,b,c,false,intersection) !== null &&
-    intersection.distanceToSquared(sightRay.origin) < distance*distance-1e-8);
-}
 
 
 function footprint(piece,turn=0) {
   return turn%2 ? [piece.depth,piece.radius] : [piece.radius,piece.depth];
 }
 function fits(target,piece) {
-  const {x,z,base}=target;
-  const [width,depth]=footprint(piece,target.turn);
-  const height=base+piece.height;
-  return [-width,width].every(dx=>[-depth,depth].every(dz=>
-    inForwardStrip(x+dx,z+dz,0,height) && hidden(v(x+dx,height,z+dz))));
+  const {x,z,base,turn=0}=target;
+  const hull=piece.envelopes[turn];
+  if(hull.slope!==forwardSlope){
+    const sin=[0,1,0,-1][turn],cos=[1,0,-1,0][turn];
+    hull.slope=forwardSlope;hull.ceiling=-Infinity;
+    for(const p of piece.bounds){
+      const depth=-sin*p.x+cos*p.z;
+      const r=Math.hypot(...p.axes.map(a=>a.y-forwardSlope*(-sin*a.x+cos*a.z)));
+      hull.ceiling=Math.max(hull.ceiling,p.y-forwardSlope*depth+r);
+    }
+  }
+  return x+hull.left>=-sizes.width/2 && x+hull.right<=sizes.width/2 &&
+    z+hull.near>=0 && z+hull.far<=displayDepth && base+hull.ceiling<=forwardCeiling(z)+.0001;
 }
 function solidParts(target,piece) {
   const turn=target.turn??0;
@@ -153,48 +154,232 @@ function free(target,piece,ignore) {
   });
 }
 function candidate(target,piece,ignore) {
+  if(target.actors)return allowed(target.actors);
   return free(target,piece,ignore) && fits(target,piece);
 }
 function flatTarget(x,z,turn=0) {
   return {x,z,turn,base:0,level:1,support:null};
 }
+function atJoint(actor,point){
+  const {piece,target}=actor,turn=target.turn??0;
+  const c=[1,0,-1,0][turn],s=[0,1,0,-1][turn];
+  const x=point.x*piece.scale,z=(point.z-piece.center)*piece.scale;
+  return v(target.x+c*x+s*z,target.base+(point.y-piece.bottom)*piece.scale,target.z-s*x+c*z);
+}
+function jointAt(actor,world){
+  const {piece,target}=actor,turn=target.turn??0;
+  const c=[1,0,-1,0][turn],s=[0,1,0,-1][turn],x=world.x-target.x,z=world.z-target.z;
+  return v((c*x-s*z)/piece.scale,(world.y-target.base)/piece.scale+piece.bottom,(s*x+c*z)/piece.scale+piece.center);
+}
+function toyPoint(actor){
+  const p=actor.piece,b=p.bucket;
+  return atJoint(actor,b?v(b.x,p.bottom+b.height+b.radius*b.lean*.74,b.z):v(0,p.bottom+.048,p.toyZ));
+}
+function groupActor(piece,target,original=null){
+  return {piece,target,original,parts:solidParts(target,piece)};
+}
+function bodyContact(a,b){
+  // Rounded-volume narrow phase. Corners of limb bounding boxes are empty.
+  const x=(a.x-b.x)/(a.w+b.w),z=(a.z-b.z)/(a.d+b.d);
+  const r=1-x*x-z*z;
+  return r<=0?0:(a.h+b.h)*Math.sqrt(r);
+}
+function collides(parts,other,slack=.011){
+  return parts.some(a=>other.some(b=>Math.abs(a.y-b.y)+slack<bodyContact(a,b)));
+}
+function allowed(actors){
+  const prior=new Set(actors.map(a=>a.original));
+  for(let i=0;i<actors.length;i++){
+    const a=actors[i];
+    if(a.target.base<-.002 || !fits(a.target,a.piece))return false;
+    if(parked.some(o=>!prior.has(o)&&collides(a.parts,o.parts)))return false;
+    if(actors.slice(0,i).some(b=>collides(a.parts,b.parts)))return false;
+  }
+  return true;
+}
+function spaceShared(actors){
+  // Union of the posed children's overhead footprint rectangles, in square metres.
+  const rects=actors.map(({piece,target})=>{
+    const h=piece.envelopes[target.turn];
+    return [target.x+h.left,target.x+h.right,target.z+h.near,target.z+h.far];
+  });
+  const cuts=[...new Set(rects.flatMap(r=>r.slice(0,2)))].sort((a,b)=>a-b);
+  let union=0;
+  for(let i=1;i<cuts.length;i++){
+    const x=(cuts[i]+cuts[i-1])*.5;
+    const strips=rects.filter(r=>r[0]<x&&r[1]>x).sort((a,b)=>a[2]-b[2]);
+    let extent=-Infinity,span=0;
+    for(const r of strips){span+=Math.max(0,r[3]-Math.max(r[2],extent));extent=Math.max(extent,r[3]);}
+    union+=(cuts[i]-cuts[i-1])*span;
+  }
+  return rects.reduce((sum,r)=>sum+(r[1]-r[0])*(r[3]-r[2]),0)-union;
+}
+function propose(actors,kind,title,action,anchor){
+  if(!allowed(actors))return null;
+  const saved=spaceShared(actors);
+  if(saved<.006)return null;
+  if(actors.length===3 && saved-spaceShared(actors.slice(0,-1))<.003)return null;
+  const last=actors.at(-1);
+  return {...last.target,piece:last.piece,partner:anchor,actors,kind,title,action,saved};
+}
+function retargetHands(actor,targets){
+  const p=actor.piece;
+  const hip=atJoint(actor,v());
+  const role={...p.role,hands:targets.map(pt=>pt?jointAt(actor,pt):null)};
+  const updated=groupActor(child(p,p.pose,role),{...actor.target},actor.original);
+  // An arm reaching sideways shifts the silhouette's centre. Keep the pelvis
+  // planted at its original world position throughout the articulation.
+  const shift=hip.sub(atJoint(updated,v()));
+  updated.target.x+=shift.x;updated.target.z+=shift.z;
+  if(actor.target.base)updated.target.base+=shift.y;
+  updated.parts=solidParts(updated.target,updated.piece);
+  return updated;
+}
+function buildPile(host,piece,prone,saddlePosition=.32){
+  const old=host.playgroup;
+  if(old && (old.kind!=='pile'||old.members.length!==2||old.members[1].pose!==3))return null;
+  const swap=!old && piece.cm>host.cm*1.23;
+  const carrier=swap?piece:host,passenger=swap?host:piece;
+  const base=old?old.members.map(p=>groupActor(p,p,p)):[
+    groupActor(child(carrier,3,{kind:'brace',shareToy:false}),flatTarget(host.x,host.z,host.turn),swap?null:host)
+  ];
+  const support=base.at(-1),p=support.piece;
+  // Keep the rider over the pelvis and shoulder blades, away from the head.
+  const saddle=atJoint(support,p.shoulder.clone().multiplyScalar(saddlePosition));
+  const guest=child(passenger,prone?3:2,{kind:prone?'pancake':'ride',shareToy:true});
+  if(guest.cm>p.cm*1.35)return null;
+  const target={...flatTarget(saddle.x,saddle.z,support.target.turn),level:base.length+1,support:support.original};
+  let rider=groupActor(guest,target,swap?host:null);
+  const joint=atJoint(rider,prone?guest.shoulder.clone().multiplyScalar(.36):v());
+  target.x+=saddle.x-joint.x;target.z+=saddle.z-joint.z;
+  rider.parts=solidParts(target,guest);
+  // Lower the posed rider onto the first actual contact with the supporting
+  // body. Feet can straddle the torso without passing through a leg or a head.
+  let rise=0;
+  for(const a of rider.parts)for(const b of support.parts){
+    const contact=bodyContact(a,b);
+    if(contact>0)rise=Math.max(rise,b.y+contact-a.y);
+  }
+  target.base=rise-.002;
+  if(target.base<=.02)return null;
+  rider=groupActor(guest,target,swap?host:null);
+  if(!prone){
+    const hands=[-1,1].map(s=>atJoint(support,v(s*p.bodyWidth*.31,p.shoulder.y+p.bodyWidth*.17,p.shoulder.z*.93)));
+    rider=retargetHands(rider,hands);
+    let correction=0;
+    for(const a of rider.parts)for(const b of support.parts){
+      const contact=bodyContact(a,b);
+      if(contact>0 && Math.abs(a.y-b.y)+.010<contact)correction=Math.max(correction,b.y+contact-a.y-.004);
+    }
+    if(correction>.055)return null;
+    rider.target.base+=correction;rider.parts=solidParts(rider.target,rider.piece);
+  }
+  const name=passenger.nickname,baseName=p.nickname,triple=base.length===2;
+  return propose(swap?[rider,...base]:[...base,rider],'pile',triple?'Triple-decker':prone?'Pancake pile':'Backseat driver',
+    prone?name+' lies along '+baseName+'’s back and leaves a seat for one more.':
+      name+' straddles '+baseName+'’s back and reaches for their shoulders.',host);
+}
+function buildPlaygroup(host,piece){
+  const old=host.playgroup;
+  if(old && (old.kind!=='play'||old.members.length>=3))return null;
+  const bases=old?old.members.map(p=>groupActor(p,p,p)):[
+    groupActor(child(host,host.pose||2,{kind:'host'}),flatTarget(host.x,host.z,host.turn),host)
+  ];
+  let lead=bases[0];
+  const goal=toyPoint(lead),bucket=Boolean(lead.piece.bucket);
+  if(!old&&!bucket){
+    lead=retargetHands(lead,[null,goal]);bases[0]=lead;
+    // Pin the shared toy to the handoff point for every member of this group.
+    lead.piece.toyZ=jointAt(lead,goal).z;
+  }
+  const baseTurn=lead.target.turn;
+  const prefs=piece.pose===3?[3,2]:[2,3];
+  for(const posture of prefs){
+    const guest=child(piece,posture,{kind:'helper',fold:1,shareToy:true});
+    for(const direction of [1,3,2,0]){
+      const turn=(baseTurn+direction)%4;
+      const rim=bucket?lead.piece.bucket.radius*.65:.042;
+      const handGoal=goal.clone().add(v(-[0,1,0,-1][turn]*rim,0,-[1,0,-1,0][turn]*rim));
+      for(const gap of [.040,.093,.144,.185,-.015]){
+        const target=flatTarget(handGoal.x,handGoal.z,turn);
+        let helper=groupActor(guest,target);
+        const wrist=atJoint(helper,guest.wrists[direction===3?1:0]);
+        target.x+=handGoal.x-wrist.x-[0,1,0,-1][turn]*gap;
+        target.z+=handGoal.z-wrist.z-[1,0,-1,0][turn]*gap;
+        const side=direction===3?1:0;
+        helper=retargetHands(helper,side?[null,handGoal]:[handGoal,null]);
+        if(atJoint(helper,helper.piece.wrists[side]).distanceTo(handGoal)>.082)continue;
+        const names=piece.nickname+' and '+lead.piece.nickname;
+        const title=bucket?'Bucket brigade':lead.piece.toy==='doll'?'Doll clinic':'Pit crew';
+        const action=bucket?names+' share the bucket handle.':lead.piece.toy==='doll'?
+          names+' lean in to look after one doll.':names+' reach in to work on the same toy car.';
+        const plan=propose([...bases,helper],'play',title,action,host);
+        if(plan)return plan;
+      }
+    }
+  }
+  return null;
+}
+function joinLap(host,piece){
+  const group=host.playgroup;
+  if(group?.members.length!==2)return null;
+  const base=group.members.map(p=>groupActor(p,p,p));
+  for(const sitter of base){
+    const adult=sitter.piece;
+    if(adult.pose!==2 || piece.cm>adult.cm*1.08)continue;
+    const small=child(piece,2,{kind:'ride',shareToy:true});
+    const turn=sitter.target.turn;
+    for(const along of [.20,.25,.31])for(const side of [-1,1]){
+      const lap=atJoint(sitter,v(side*adult.bodyWidth*.16,0,adult.cm/100*along));
+      const t=flatTarget(lap.x,lap.z,turn);
+      let rider=groupActor(small,t);
+      const hip=atJoint(rider,v());
+      t.x+=lap.x-hip.x;t.z+=lap.z-hip.z;rider.parts=solidParts(t,small);
+      let rise=0;
+      for(const a of rider.parts)for(const b of sitter.parts){
+        const contact=bodyContact(a,b);if(contact>0)rise=Math.max(rise,b.y+contact-a.y);
+      }
+      if(rise<.03 || rise>sitter.target.base+adult.height*.73)continue;
+      t.base=rise-.002;rider=groupActor(small,t);
+      const hand=atJoint(sitter,adult.wrists[side<0?0:1]);
+      rider=retargetHands(rider,side<0?[hand,null]:[null,hand]);
+      const result=propose([...base,rider],'lap','Room for one more',
+        small.nickname+' perches on '+adult.nickname+'’s knees to watch the other two play.',host);
+      if(result)return result;
+    }
+  }
+  return null;
+}
+let groupCache=new Map();
+function groupFor(host,piece){
+  if(!groupCache.has(host))groupCache.set(host,new Map());
+  const results=groupCache.get(host);
+  if(results.has(piece))return results.get(piece);
+  let plan=null;
+  if(host.pose===3 || host.playgroup?.kind==='pile'){
+    const prone=!host.playgroup && piece.pose!==2;
+    for(const seat of [.32,.16,.49,.05]){
+      plan=buildPile(host,piece,prone,seat);
+      if(plan)break;
+    }
+    if(!plan && prone)plan=buildPile(host,piece,false);
+  }
+  plan??=buildPlaygroup(host,piece);
+  plan??=joinLap(host,piece);
+  results.set(piece,plan);return plan;
+}
 function targetAt(x,z,piece,assist=true) {
-  const adjacent=parked.filter(p=>Math.abs(p.x-x)<p.radius+p.depth*.4 && Math.abs(p.z-z)<p.depth+p.radius*.4);
-  const support=adjacent.findLast(p=>p.pose===3 && !parked.some(child=>child.support===p));
-  if(support && support.level<3 && (piece.pose===2 || (piece.pose===3 && support.level===1))) {
-    const stack={...flatTarget(support.x,support.z,support.turn),base:support.base+support.supportHeight,
-      level:support.level+1,support,partner:support};
-    const [wide]=footprint(piece,stack.turn);
-    const inset=Math.min(.075,Math.max(0,Math.abs(stack.x)+wide-sizes.width/2+.006));
-    for(const x of [stack.x,stack.x-Math.sign(stack.x)*inset]) {
-      const aligned={...stack,x};
-      if(candidate(aligned,piece)) return aligned;
+  if(assist){
+    // The cursor selects a participant. The same group solver is used by touch,
+    // the AR reticle and the explicit combo button.
+    const nearest=parked.filter(p=>Math.hypot(p.x-x,p.z-z)<Math.max(.32,Math.min(.55,p.depth+.10)))
+      .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0];
+    if(nearest){
+      const plan=groupFor(nearest,piece);
+      if(plan)return plan;
     }
   }
-  const target=flatTarget(x,z);
-  if(!assist || !piece.pose) return target;
-  let partner;
-  let closest=Infinity;
-  for(const other of parked) {
-    if(!other.pose || other.level!==1) continue;
-    const distance=Math.hypot(other.x-x,other.z-z);
-    if(distance<.55 && distance<closest) {
-      partner=other;
-      closest=distance;
-    }
-  }
-  if(!partner) return target;
-
-  // Try facing a nearby player first so hands and toys can occupy a shared space.
-  const facing=(Math.round(Math.atan2(partner.x-x,partner.z-z)/(Math.PI/2))+4)%4;
-  for(const shift of [0,.055,.11]) {
-    const angle=facing*Math.PI/2;
-    for(const turn of [facing,(facing+1)%4,(facing+3)%4]) {
-      const trial={...flatTarget(x-Math.sin(angle)*shift,z-Math.cos(angle)*shift,turn),partner};
-      if(candidate(trial,piece)) return trial;
-    }
-  }
-  return target;
+  return flatTarget(x,z);
 }
 
 for (const name of Object.keys(presets)) $('preset').add(new Option(name,name));
@@ -223,11 +408,10 @@ for (const [key,label,min,max] of fields) {
 }
 function choose(name) {
   profile=presets[name];
-  const {hoodWidth,hoodFront,hoodRear,hoodLength,eyeSetback,eyeOffset,cone}=profile;
-  const eyeHeight = cone ? Math.max(
-    29+(hoodFront-29)*(cone+eyeSetback)/cone,
-    29+(hoodRear-29)*(cone+eyeSetback)/(cone+hoodLength)
-  ) : Math.max(hoodFront,hoodRear)+13;
+  const {hoodWidth,hoodFront,hoodRear,hoodLength,eyeSetback,eyeOffset}=profile;
+  // A cone result from another trim or driver cannot locate this occupant.
+  // Start with an explicit roof clearance that can be replaced by a measurement.
+  const eyeHeight=profile.height-(profile.body==='sedan'?8.5:10);
   baselineEye=inch(eyeHeight);
   const adjustedEye=eyeHeight+eyeAdjustment[$('difficulty').value || 'medium'];
   const values=[hoodWidth,hoodFront,hoodRear,hoodLength,adjustedEye,eyeSetback,eyeOffset].map(value=>value/12);
@@ -245,6 +429,8 @@ $('preset').onchange = () => {
 };
 
 $('difficulty').onchange=()=>{
+  suggestedTarget=null;
+  groupCache.clear();
   sizes.eyeHeight=baselineEye+inch(eyeAdjustment[$('difficulty').value]);
   $('eyeHeight').value=(sizes.eyeHeight/.3048).toFixed(3);
   rebuild(false);
@@ -254,382 +440,15 @@ $('difficulty').onchange=()=>{
   say('Driver eye height updated. The wedge and hidden count reflect the new sightline.');
 };
 
-function sections(stations, mat, recordHood = false, openTop = false) {
-  const vertices = [];
-  const rings = stations.map(([depth,width,bottom,top]) => [
-    v(-width*.45,bottom,-depth),v(width*.45,bottom,-depth),
-    v(width*.5,bottom+(top-bottom)*.35,-depth),
-    v(width*.49,top-.035,-depth),v(width*.43,top,-depth),
-    v(-width*.43,top,-depth),v(-width*.49,top-.035,-depth),
-    v(-width*.5,bottom+(top-bottom)*.35,-depth)
-  ]);
-  function triangle(a,b,c) {
-    vertices.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z);
-    if(recordHood) hoodFaces.push([a,b,c]);
-  }
-  for(let i=0;i<rings.length-1;i++) {
-    for(let j=0;j<8;j++) {
-      if(openTop && j===4) continue;
-      const k=(j+1)%8;
-      triangle(rings[i][j],rings[i][k],rings[i+1][k]);
-      triangle(rings[i][j],rings[i+1][k],rings[i+1][j]);
-    }
-  }
-  for(let j=1;j<7;j++) {
-    triangle(rings[0][0],rings[0][j],rings[0][j+1]);
-    triangle(rings.at(-1)[0],rings.at(-1)[j],rings.at(-1)[j+1]);
-  }
-  const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-  geometry.computeVertexNormals();
-  const mesh=new T.Mesh(geometry,mat);
-  model.add(mesh);
-  return mesh;
-}
-
-
-function fascia(points,w,h,z,mat,sign=1,yOffset=0) {
-  const outline=new T.Shape();
-  points.forEach(([x,y],i)=>outline[i?'lineTo':'moveTo'](sign*w*x,yOffset+h*y));
-  outline.closePath();
-  const mesh=new T.Mesh(new T.ShapeGeometry(outline),mat);
-  mesh.position.z=z;
-  model.add(mesh);
-}
-function nose(style,w,h,sill) {
-  const kind=style.grille;
-  const chrome=brightTrim;
-  const depth=.021;
-  const taper=kind==='camry'||kind==='cascade';
-  const large=['shield','ford','gmc','chevrolet'].includes(kind);
-  const high=kind==='shield'?.944:large?.92:.89;
-  const low=kind==='shield'?.49:large?.55:taper?.38:profile.body==='van'?.70:.67;
-  const upper=kind==='shield'?.316:large?.298:taper?.284:profile.body==='van'?.265:.285;
-  const lower=taper?.226:kind==='shield'?.231:upper*.90;
-  if(kind==='slots') {
-    for(let i=-3;i<=3;i++) {
-      box(model,w*.063,h*.17,.021,i*w*.075,h*.841,.015,chrome);
-      box(model,w*.043,h*.143,.022,i*w*.075,h*.841,.030,rubber);
-    }
-  } else {
-    const grille=[[-upper,high],[upper,high],[upper*1.02,high-.05],[lower,low],
-      [0,kind==='shield'?low-.029:low],[-lower,low],[-upper*1.02,high-.05]];
-    fascia(grille,w,h,depth,chrome);
-    fascia(grille.map(([x,y])=>[x*.946,(high+low)/2+(y-(high+low)/2)*.88]),w,h,depth+.005,rubber);
-    const barCount={chevrolet:2,shield:5,ford:2,mesh:2,gmc:3,honda:2,camry:2,hex:3,cascade:4}[kind];
-    for(let i=1;i<=barCount;i++) {
-      const section=i/(barCount+1);
-      const width=(lower+(upper-lower)*section)*1.83*w;
-      box(model,width,kind==='ford'?.057:kind==='shield'?.024:kind==='honda'?.035:.016,.012,0,
-        h*(low+(high-low)*section),depth+.013,chrome);
-    }
-    const badge=new T.Mesh(new T.SphereGeometry(1,12,8),kind==='chevrolet'?goldBadge:chrome);
-    badge.scale.set(w*(kind==='chevrolet'?.045:.035),h*.025,.012);
-    badge.position.set(0,h*(low+(high-low)*.56),depth+.032);
-    model.add(badge);
-  }
-  const intake=[[-.34,.46],[.34,.46],[.30,.36],[-.30,.36]];
-  fascia(intake,w,Math.max(.13,h-sill),depth-.004,rubber,1,sill*.77);
-  box(model,w*.83,.053,.062,0,sill+.032,.020,bumperTrim);
-  for(const side of [-1,1]) {
-    if(style.lamps==='round') {
-      const rim=new T.Mesh(new T.CylinderGeometry(.083,.083,.025,32).rotateX(Math.PI/2),chrome);
-      const lens=new T.Mesh(new T.CylinderGeometry(.064,.064,.031,32).rotateX(Math.PI/2),headlamp);
-      rim.position.set(side*w*.374,h*.851,.016);
-      lens.position.copy(rim.position);
-      lens.position.z+=.011;
-      model.add(rim,lens);
-    } else {
-      const points=lampShapes[style.lamps];
-      fascia(points.map(([x,y])=>[x*.985,y*.989]),w,h,depth-.003,rubber,side);
-      fascia(points,w,h,depth+.014,headlamp,side);
-    }
-    const fog=style.lamps==='vertical'?.011:.026;
-    box(model,w*.055,fog,.017,side*w*.343,sill+(h-sill)*.32,.033,headlamp);
-  }
-}
-function rear(style,w,tail,belt,roof,length,sill) {
-  const tall=['blade','pillar'].includes(style.tail);
-  const rearHeight=tall?roof:tail;
-  for(const side of [-1,1]) {
-    const points=rearShapes[style.tail];
-    fascia(points,w,rearHeight,-length-.014,rubber,side);
-    const mid=points.reduce((sum,[x])=>sum+x,0)/points.length;
-    fascia(points.map(([x,y])=>[mid+(x-mid)*.87,y*.987]),w,rearHeight,-length-.021,tailLamp,side);
-    if(style.tail==='cross') {
-      for(const tilt of [-.60,.60]) box(model,.014,tail*.13,.025,side*w*.39,tail*.727,-length-.028,headlamp).rotation.z=tilt;
-    }
-    box(model,w*.10,.023,.024,side*w*.34,sill+.112,-length-.032,tailLamp);
-  }
-  box(model,w*.86,.069,.081,0,sill+.047,-length-.02,bumperTrim);
-  box(model,.27,.123,.022,0,Math.min(tail*.72,belt-.13),-length-.029,rubber);
-  box(model,.22,.085,.016,0,Math.min(tail*.72,belt-.13),-length-.044,plate);
-}
-
-
-const referenceBody = {
-  '2016 Cadillac Escalade': {
-    paint:0x243646, front:[.86,.98,.992,1,1,.98,.95,.88],
-    shoulder:[.94,.98,.985,1,.995,.98,.97,.94],
-    roof:[.083,.22,.49,.72,.88,.965], canopy:[.87,.88,.88,.89,.87,.82],
-    roofY:[.30,.97,1,1,.98,.78], sides:[.97,.99,1,1,.99,.98],
-    glazing:[.99,.96,.98,.97,.95,.96], rearGate:.935, square:true
-  },
-  '2019 Honda Odyssey': {
-    paint:0x62788b, front:[.82,.96,1,1,.99,.98,.94,.85],
-    shoulder:[.88,.945,.965,.96,.94,.98,.995,.945],
-    roof:[.005,.24,.40,.57,.82,.952], canopy:[.779,.86,.9,.925,.92,.78],
-    roofY:[.055,.91,1,1,.974,.71], sides:[.91,.95,.95,.98,.97,.91],
-    glazing:[.95,1,.94,.78,.80,.88], rearGate:.92, square:false
-  }
-};
-function vehicleStation(values,t) {
-  const scaled=Math.max(0,Math.min(1,t))*(values.length-1);
-  const i=Math.min(values.length-2,Math.floor(scaled));
-  return values[i]+(values[i+1]-values[i])*(scaled-i);
-}
-function carSurface(rings,mat,close=false) {
-  const xyz=[];
-  function face(a,b,c) { xyz.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z); }
-  const n=rings[0].length;
-  for(let i=1;i<rings.length;i++) {
-    for(let j=0;j<n;j++) {
-      const k=(j+1)%n;
-      face(rings[i-1][j],rings[i-1][k],rings[i][k]);
-      face(rings[i-1][j],rings[i][k],rings[i][j]);
-    }
-  }
-  if(close) {
-    for(let j=1;j<n-1;j++) {
-      face(rings[0][0],rings[0][j],rings[0][j+1]);
-      face(rings.at(-1)[0],rings.at(-1)[j+1],rings.at(-1)[j]);
-    }
-  }
-  const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
-  geometry.computeVertexNormals();
-  model.add(new T.Mesh(geometry,mat));
-}
-function crease(points,mat,width=.009) {
-  const line=new T.CatmullRomCurve3(points);
-  model.add(new T.Mesh(new T.TubeGeometry(line,32,width,5,false),mat));
-}
-function buildReferenceShell(ref,l,w,h,r,length,width,roof,belt,sill,diameter) {
-  const axles=[inch(profile.frontAxle),inch(profile.frontAxle+profile.wheelbase)];
-  const radius=diameter*.55;
-  const depths=Array.from({length:57},(_,i)=>length*i/56);
-  depths.push(l,l*.25,l*.78);
-  for(const axle of axles) for(let i=-7;i<=7;i++) depths.push(axle+radius*i/7);
-  const station=depths.filter(d=>d>=0 && d<=length).sort((a,b)=>a-b);
-  const cross=station.map(d=>{
-    const t=d/length;
-    const fore=d<=l;
-    const alongHood=d/l;
-    const top=fore?h+(r-h)*alongHood:belt;
-    const span=fore?
-      (w+(width-w)*alongHood)*vehicleStation(ref.front,alongHood):
-      width*vehicleStation(ref.shoulder,(d-l)/(length-l));
-    const capSill=sill*(t<.19?.82:.97);
-    const arch=Math.max(...axles.map(axle=>{
-      const delta=Math.abs(d-axle);
-      return delta<radius?diameter*.49+Math.sqrt(radius*radius-delta*delta):capSill;
-    }));
-    const bottom=Math.max(capSill,Math.min(top-.10,arch));
-    return {d,top,span,bottom,arch,capSill};
-  });
-  const left=[],right=[];
-  for(const row of cross) {
-    const {d,top,span,bottom}=row;
-    for(const sign of [-1,1]) {
-      const strip=sign===-1?left:right;
-      strip.push([v(sign*span*.455,bottom,-d),v(sign*span*.496,bottom+.03,-d),
-        v(sign*span*.50,top-.192,-d),v(sign*span*.476,top-.043,-d),v(sign*span*.425,top,-d)]);
-    }
-  }
-  carSurface(left,paint);
-  carSurface(right,paint);
-  const hood=cross.filter(row=>row.d<=l).map(({d,top,span})=>
-    [v(-span*.434,top,-d),v(-span*.23,top-.002,-d),v(span*.23,top-.002,-d),v(span*.434,top,-d),
-      v(span*.434,top-.023,-d),v(-span*.434,top-.023,-d)]);
-  carSurface(hood,paint,true);
-  const front=cross[0],back=cross.at(-1);
-  for(const row of [front,back]) {
-    const {d,top,span,capSill}=row;
-    const lip=d===0?.037:.026;
-    carSurface([[
-      v(-span*.421,capSill,-d),v(span*.421,capSill,-d),
-      v(span*.489,capSill+.15,-d),v(span*.482,top-.075,-d),v(span*.414,top,-d),
-      v(-span*.414,top,-d),v(-span*.482,top-.075,-d),v(-span*.489,capSill+.15,-d)
-    ],[
-      v(-span*.443,capSill+.01,-d+(d===0?lip:-lip)),v(span*.443,capSill+.01,-d+(d===0?lip:-lip)),
-      v(span*.461,top-.11,-d),v(span*.418,top-.02,-d),v(-span*.418,top-.02,-d),v(-span*.461,top-.11,-d),
-      v(-span*.461,top-.12,-d),v(-span*.449,capSill+.02,-d)
-    ]],paint,true);
-  }
-  const cabinDepth=length-l;
-  const canopy=ref.roof.map((fraction,i)=>{
-    const d=l+cabinDepth*fraction;
-    const top=belt+(roof-belt)*ref.roofY[i];
-    const span=width*ref.canopy[i];
-    const sillY=belt-.022+(roof-belt)*(ref.glazing[i]-1)*.61;
-    return {d,top,span,sillY,baseWidth:width*ref.sides[i]};
-  });
-  const glassRings=canopy.map(({d,top,span,sillY,baseWidth})=>[
-    v(-baseWidth*.463,sillY,-d),v(baseWidth*.463,sillY,-d),v(span*.45,top-.023,-d),
-    v(-span*.45,top-.023,-d)]);
-  carSurface(glassRings,glass,true);
-  const roofRings=canopy.slice(1,-1).map(({d,top,span})=>[
-    v(-span*.45,top-.053,-d),v(span*.45,top-.053,-d),v(span*.455,top-.032,-d),
-    v(span*.385,top,-d),v(-span*.385,top,-d),v(-span*.455,top-.032,-d)]);
-  carSurface(roofRings,paint,true);
-  for(const sign of [-1,1]) {
-    crease(canopy.map(({d,sillY,baseWidth})=>v(sign*(baseWidth*.463+.003),sillY+.006,-d)),brightTrim,.008);
-    crease(canopy.slice(1,-1).map(({d,top,span})=>v(sign*span*.451,top-.038,-d)),bumperTrim,.017);
-    for(const i of [1,2,3,4,5]) {
-      const {d,top,span,sillY,baseWidth}=canopy[i];
-      const thickness=i===5?.054:.035;
-      carSurface([d-thickness,d+thickness].map(z=>[
-        v(sign*baseWidth*.468,sillY,-z),v(sign*span*.46,top-.038,-z),
-        v(sign*span*.434,top-.038,-z),v(sign*baseWidth*.442,sillY,-z)
-      ]),i===5?paint:bumperTrim,true);
-    }
-    const y=belt*.80;
-    crease([v(sign*width*.435,y,-l*.16),v(sign*width*.478,y+.026,-l*.73),
-      v(sign*width*.49,y+.018,-length*.51),v(sign*width*.456,y+.09,-length*.92)],paint,.025);
-    for(const d of [l+cabinDepth*.31,l+cabinDepth*.60]) {
-      crease([v(sign*width*.479,belt-.075,-d),v(sign*width*.497,belt-.30,-d-.029),
-        v(sign*width*.465,sill+.11,-d-.065)],bumperTrim,.004);
-    }
-    for(const d of axles) {
-      const trim=[];
-      for(let i=0;i<=18;i++) {
-        const a=Math.PI*i/18;
-        trim.push(v(sign*width*.496,diameter*.49+Math.sin(a)*radius,-d+Math.cos(a)*radius));
-      }
-      crease(trim,ref.square?paint:bumperTrim,.019);
-    }
-  }
-}
-
 function buildVehicle() {
-  const {width:w,hood:h,hoodRear:r,length:l}=sizes;
-  const style=exterior[profile.name];
-  const [windshield,backlight,roofWidth]=style.roof;
-  brightTrim.color.set(style.chrome);
-  const bodyWidth=inch(profile.width);
-  const length=Math.max(inch(profile.length),l+.85);
-  const pickup=profile.body==='pickup';
-  const sedan=profile.body==='sedan';
-  const bodyHeight=Math.max(inch(profile.height),r+.24);
-  const diameter=inch(profile.tireDiameter);
-  const sill=Math.min(h*.5,diameter*.58);
-  const hoodWidth=w;
-  const cabinStart=l;
-  const cabinEnd=pickup?Math.min(length-.8,l+1.72):sedan?length*.77:length-.12;
-  const belt=Math.min(bodyHeight-.17,Math.max(r,h*.94));
-  const reference=referenceBody[profile.name];
-  paint.color.set(reference?.paint??profile.color);
   hoodFaces=[];
-  sections([[0,hoodWidth,sill,h],[l*.18,hoodWidth,sill,h+(r-h)*.18],
-    [l,hoodWidth,sill,r]],paint,true).visible=!reference;
-  const tailTop=sedan?inch(37):pickup?inch(53):belt;
-  if(reference) {
-    buildReferenceShell(reference,l,w,h,r,length,bodyWidth,bodyHeight,belt,sill,diameter);
-  } else if(pickup) {
-    sections([[l,bodyWidth,sill,belt],[cabinEnd,bodyWidth,sill,belt]],paint,false,true);
-    sections([[cabinEnd,bodyWidth*.98,sill,tailTop-.23],[length,bodyWidth*.95,sill,tailTop-.23]],paint);
-    for(const sign of [-1,1]) box(model,.10,.22,length-cabinEnd,sign*(bodyWidth*.475-.05),tailTop-.11,-(cabinEnd+length)/2,paint);
-    box(model,bodyWidth*.93,.22,.10,0,tailTop-.11,-length+.05,paint);
-  } else {
-    sections([[l,bodyWidth,sill,belt],[cabinEnd,bodyWidth*.96,sill,belt]],paint,false,true);
-    sections([[cabinEnd,bodyWidth*.96,sill,tailTop],[length,bodyWidth*.92,sill,tailTop-.025]],paint);
-  }
-  const roofStart=cabinStart+(cabinEnd-cabinStart)*windshield;
-  const roofEnd=Math.max(roofStart+.08,cabinStart+(cabinEnd-cabinStart)*backlight);
-  if(!reference) {
-    sections([[cabinStart+.002,bodyWidth*.88,belt,belt+.045],
-    [roofStart,bodyWidth*.86*roofWidth,belt,bodyHeight-.055],
-    [roofEnd,bodyWidth*.86*roofWidth,belt,bodyHeight-.055],
-    [cabinEnd,bodyWidth*.86,belt,belt+.045]],glass);
-  sections([[roofStart,bodyWidth*.85*roofWidth,bodyHeight-.065,bodyHeight],
-    [roofEnd,bodyWidth*.85*roofWidth,bodyHeight-.065,bodyHeight]],paint);
-  }
-  nose(style,hoodWidth,h,sill);
-  rear(style,bodyWidth,tailTop,belt,bodyHeight,length,sill);
-  for(const sign of [-1,1]) {
-    if(style.rails) {
-      const railLength=(roofEnd-roofStart)*.88;
-      box(model,.042,.027,railLength,sign*bodyWidth*.346,bodyHeight-.008,-(roofStart+roofEnd)/2,bumperTrim);
-    }
-    const shoulderDepth=Math.max(.16,length-l-.20);
-    if(!reference) box(model,.018,.027,shoulderDepth,sign*(bodyWidth*.474),belt*style.shoulder,-l-shoulderDepth/2,brightTrim);
-    if(profile.body==='van') {
-      box(model,.021,.024,.68,sign*bodyWidth*.486,belt-.12,-l-1.42,bumperTrim);
-      box(model,.023,.032,.34,sign*bodyWidth*.479,belt-.21,-l-1.03,brightTrim).rotation.x=.22;
-    }
-    box(model,.15,.104,.19,sign*bodyWidth*.507,belt+.08,-cabinStart-.19,paint);
-    const width=diameter*.34;
-    for(const axle of [profile.frontAxle,profile.frontAxle+profile.wheelbase]) {
-      const y=diameter/2;
-      const z=-inch(axle);
-      const x=sign*(bodyWidth/2-width*.58);
-      const tireGeometry=new T.TorusGeometry(diameter*.361,diameter*.139,14,44);
-      tireGeometry.scale(1,1,width/(diameter*.278));
-      tireGeometry.rotateY(Math.PI/2);
-      const tire=new T.Mesh(tireGeometry,rubber);
-      tire.position.set(x,y,z);
-      model.add(tire);
-      const rim=new T.Mesh(new T.CylinderGeometry(y*.67,y*.67,width*.95,36).rotateZ(Math.PI/2),alloy);
-      rim.position.copy(tire.position);
-      model.add(rim);
-      const insert=new T.Mesh(new T.CylinderGeometry(y*.59,y*.59,.018,32).rotateZ(Math.PI/2),rubber);
-      const face=x+sign*width*.51;
-      insert.position.set(face,y,z);
-      model.add(insert);
-      const spokeCount=pickup?6:5;
-      for(let i=0;i<spokeCount;i++) {
-        const angle=i*2*Math.PI/spokeCount;
-        const spoke=box(model,.023,y*.46,y*.105,face+sign*.012,
-          y+Math.cos(angle)*y*.34,z+Math.sin(angle)*y*.34,alloy);
-        spoke.rotation.x=angle;
-      }
-      const hub=new T.Mesh(new T.CylinderGeometry(y*.17,y*.17,.038,20).rotateZ(Math.PI/2),alloy);
-      hub.position.set(face+sign*.022,y,z);
-      model.add(hub);
-      const archGeometry=new T.TorusGeometry(y*1.075,.016,6,32,Math.PI);
-      archGeometry.rotateY(Math.PI/2);
-      const arch=new T.Mesh(archGeometry,rubber);
-      arch.position.set(sign*(bodyWidth*.5+.005),y,z);
-      if(!reference) model.add(arch);
-      else archGeometry.dispose();
-    }
-    const passengerLength=cabinEnd-cabinStart;
-    for(const fraction of [.33,.64]) {
-      const door=cabinStart+passengerLength*fraction;
-      const handle=box(model,.021,.025,Math.min(.16,passengerLength*.11),
-        sign*(bodyWidth*.496),belt-.12,-door,alloy);
-      handle.rotation.z=sign*-.16;
-      const pillarHeight=(bodyHeight-belt)*.91;
-      const pillar=box(model,.055,pillarHeight,.045,sign*bodyWidth*.412,belt+pillarHeight*.5,-door,rubber);
-      pillar.rotation.z=sign*.25;
-      pillar.visible=!reference;
-    }
-    box(model,.028,.075,Math.max(.1,cabinEnd-cabinStart-.25),sign*bodyWidth*.473,
-      sill+.09,-(cabinStart+cabinEnd)/2,rubber);
-  }
+  model.add(buildCoachwork(profile,sizes,exterior[profile.name],paint,hoodFaces));
 }
 
 function blindDistance(height) {
-  const x=sizes.offset;
-  if(!hidden(v(x,height,.002))) return 0;
-  if(hidden(v(x,height,9))) return Infinity;
-  let near=0,far=9;
-  for(let i=0;i<16;i++) {
-    const middle=(near+far)/2;
-    if(hidden(v(x,height,middle))) near=middle;
-    else far=middle;
-  }
-  return far;
+  const start=forwardCeiling(0);
+  if(!Number.isFinite(start) || height>=start)return 0;
+  return forwardSlope<0?(height-start)/forwardSlope:Infinity;
 }
 
 function showVehicleData() {
@@ -930,16 +749,21 @@ function reachArm(shoulder,target,pole,upper,lower) {
     .addScaledVector(side,Math.sqrt(Math.max(0,upper*upper-along*along)));
   return [elbow,reach];
 }
-function child(person,pose) {
+function child(person,pose,role=null) {
   const {age,cm,width}=types[person.type];
   const tall=cm/100, w=ft(width)*(person.build??1);
   const reaching=pose===1;
   const variant=person.variants?.[pose]??0;
   const stance=age<=2?[53,102,217]:age<=6?[66,113,210]:[78,124,204];
-  const config=reaching
+  let config=reaching
     ? {back:stance[0]+(variant-1)*5,thigh:stance[1]+(variant-1)*3,
       shin:stance[2]-(variant-1)*2,spread:.29+variant*.11,fold:.13}
     : [standingVariants,null,sittingVariants,bellyVariants][pose][variant];
+  if(role?.kind==='brace')config={...bellyVariants[variant],back:87,upper:150,fore:64,spread:.21};
+  if(role?.kind==='pancake')config={...bellyVariants[variant],back:90,upper:118,fore:73,spread:.14};
+  if(role?.kind==='ride')config={...sittingVariants[1],back:24,thigh:106,shin:236,spread:1.02,fold:-.42};
+  if(role?.kind==='helper' && pose===2)config={...sittingVariants[role.fold??1],back:32};
+  if(role?.kind==='host' && pose===2)config={...sittingVariants[0],back:18,spread:1.00};
   const bucket=reaching?{x:(variant-1)*w*.17,z:0,radius:Math.min(.115,.083+tall*.018),
     height:Math.min(.22,.115+tall*.055),lean:[.79,1,.86][variant]}:null;
   const components=[];
@@ -963,7 +787,7 @@ function child(person,pose) {
   const headRadius=tall*(person.type<2?.113:.093);
   const neck=extend(shoulder,tall*.047,config.back);
   const head=extend(neck,headRadius*.75,reaching?95:pose===3?61:0);
-  const headPitch=reaching?(age<=2?.39:age<=6?.57:.69):0;
+  const headPitch=reaching?(age<=2?.39:age<=6?.57:.69):role?.kind==='ride'?.24:role?.kind==='helper'?.34:0;
   const headPoint=(x,y,z)=>v(head.x+x,head.y+Math.cos(headPitch)*y-Math.sin(headPitch)*z,
     head.z+Math.sin(headPitch)*y+Math.cos(headPitch)*z);
   const feet=[];
@@ -985,7 +809,9 @@ function child(person,pose) {
     if(reaching) orb(pants,knee,w*.115,w*.122,w*.118);
     const socket=v(side*w*.31,shoulder.y,shoulder.z);
     let elbow,wrist;
-    if(reaching) {
+    if(role?.hands?.[side===1?1:0]) {
+      [elbow,wrist]=reachArm(socket,role.hands[side===1?1:0],v(side*.86,-.40,-.34),tall*.151,tall*.137);
+    } else if(reaching) {
       const ground=ankle.y-tall*.054;
       const grip=bucket.radius*.56;
       const target=v(bucket.x+side*grip,
@@ -1021,14 +847,27 @@ function child(person,pose) {
   const near=Math.min(...components.map(part=>part.point.z-extent(part,'z')));
   const far=Math.max(...components.map(part=>part.point.z+extent(part,'z')));
   const scale=pose===0?tall/(top-bottom):child(person,0).scale;
-  return {...person,age,cm,pose,poseLabel:config.label??poses[pose],bucket,height:(top-bottom)*scale,depth:(far-near)*scale/2,
-    radius:Math.max(...components.map(part=>Math.abs(part.point.x)+part.half.x))*scale,
+  const center=(near+far)/2;
+  const bounds=components.filter(part=>part.material!==ink).map(({point,half,direction})=>{
+    const axes=[v(half.x,0,0),v(0,half.y,0),v(0,0,half.z)];
+    if(direction){
+      const q=new T.Quaternion().setFromUnitVectors(v(0,1,0),direction);
+      axes.forEach(axis=>axis.applyQuaternion(q));
+    }
+    axes.forEach(axis=>axis.multiplyScalar(scale));
+    return {x:point.x*scale,y:(point.y-bottom)*scale,z:(point.z-center)*scale,axes,
+      w:Math.hypot(...axes.map(a=>a.x)),h:Math.hypot(...axes.map(a=>a.y)),d:Math.hypot(...axes.map(a=>a.z))};
+  });
+  const envelopes=[0,1,2,3].map(turn=>{
+    const parts=solidParts(flatTarget(0,0,turn),{bounds});
+    return {left:Math.min(...parts.map(p=>p.x-p.w)),right:Math.max(...parts.map(p=>p.x+p.w)),
+      near:Math.min(...parts.map(p=>p.z-p.d)),far:Math.max(...parts.map(p=>p.z+p.d))};
+  });
+  return {...person,role,age,cm,pose,poseLabel:config.label??poses[pose],bucket,height:(top-bottom)*scale,
+    depth:Math.max(-envelopes[0].near,envelopes[0].far),radius:Math.max(-envelopes[0].left,envelopes[0].right),
     supportHeight:(shoulder.y+w*.235-bottom)*scale,head,headRadius,headPitch,components,bottom,
-    center:(near+far)/2,scale,toyZ:Math.min(far-.045,Math.max(...wrists.map(p=>p.z))+.068),
-    bounds:components.filter(part=>part.material!==ink).map(part=>({
-      x:part.point.x*scale,y:(part.point.y-bottom)*scale,z:(part.point.z-(near+far)/2)*scale,
-      w:extent(part,'x')*scale,h:extent(part,'y')*scale,d:extent(part,'z')*scale
-    }))};
+    center,scale,toyZ:Math.min(far-.045,Math.max(...wrists.map(p=>p.z))+.045),
+    shoulder,wrists,bodyWidth:w,bounds,envelopes};
 }
 function makeKid(piece,expression='neutral') {
   const group=new T.Group();
@@ -1050,7 +889,7 @@ function makeKid(piece,expression='neutral') {
       r*.18,r*(expression==='laughing'?.17:.066),r*.083);
   }
   if(piece.bucket) addBucket(rig,piece);
-  else if(piece.pose!==0) {
+  else if(piece.pose!==0 && !piece.role?.shareToy) {
     const x=0,z=piece.toyZ,y=piece.bottom;
     const toy=shirts[(piece.shirt+2)%shirts.length];
     if(piece.toy==='doll') {
@@ -1124,8 +963,8 @@ function mergeAvatar(avatar) {
   }
   return avatar;
 }
-function drawKid(piece,target,previous) {
-  const group=mergeAvatar(makeKid(piece,target.partner?'laughing':'neutral'));
+function drawKid(piece,target,previous,expression='neutral') {
+  const group=mergeAvatar(makeKid(piece,expression));
   group.position.set(target.x,target.base,target.z);
   group.rotation.y=(target.turn??0)*Math.PI/2;
   if(previous) {
@@ -1136,30 +975,37 @@ function drawKid(piece,target,previous) {
   const {x,z,base,level,support,turn}=target;
   return {...piece,x,z,base,level,support,turn,group,parts:solidParts(target,piece)};
 }
-function reaction(piece,expression) {
-  clear(piece.group);
-  kids.remove(piece.group);
-  piece.group=mergeAvatar(makeKid(piece,expression));
-  piece.group.position.set(piece.x,piece.base,piece.z);
-  piece.group.rotation.y=(piece.turn??0)*Math.PI/2;
-  kids.add(piece.group);
-}
 const ghostMaterials=new Map();
 let hovered=null;
-function refreshCarry() {
-  carry.clear();
-  const preview=makeKid(current());
+const groupPreview=new T.Group();
+root.add(groupPreview);
+let shownPlan=null;
+function ghostKid(piece,expression='neutral') {
+  const preview=makeKid(piece,expression);
   preview.traverse(mesh=>{
-    if(!mesh.material) return;
-    if(!ghostMaterials.has(mesh.material)) {
+    if(!mesh.material)return;
+    if(!ghostMaterials.has(mesh.material)){
       const mat=mesh.material.clone();
-      Object.assign(mat,{transparent:true,opacity:.42,depthWrite:false});
+      Object.assign(mat,{transparent:true,opacity:.58,depthWrite:false});
       ghostMaterials.set(mesh.material,mat);
     }
-    mesh.material=ghostMaterials.get(mesh.material);
-    mesh.renderOrder=6;
+    mesh.material=ghostMaterials.get(mesh.material);mesh.renderOrder=6;
   });
-  carry.add(preview);
+  return preview;
+}
+function refreshCarry(plan=null) {
+  if(shownPlan)for(const a of shownPlan.actors)if(a.original)a.original.group.visible=true;
+  shownPlan=plan;
+  groupPreview.clear();carry.clear();
+  if(plan){
+    for(const a of plan.actors.slice(0,-1)){
+      a.original.group.visible=false;
+      const ghost=ghostKid(a.piece,plan.kind==='pile'&&a.target.level<plan.actors.length?'worried':'laughing');
+      ghost.position.set(a.target.x,a.target.base,a.target.z);
+      ghost.rotation.y=a.target.turn*Math.PI/2;groupPreview.add(ghost);
+    }
+  }
+  carry.add(ghostKid(plan?.piece??current(),plan?.kind==='pile'&&plan.level<plan.actors.length?'worried':plan?'laughing':'neutral'));
 }
 function groundPoint(x,y) {
   pointerRay(x,y);
@@ -1172,7 +1018,7 @@ function groundPoint(x,y) {
 function pointerAim(x,y) {
   const point=groundPoint(x,y);
   const childUnderPointer=pickedKid();
-  if(childUnderPointer && targetAt(childUnderPointer.x,childUnderPointer.z,current()).support) {
+  if(childUnderPointer && groupFor(childUnderPointer,current())) {
     return v(childUnderPointer.x,0,childUnderPointer.z);
   }
   return point;
@@ -1184,67 +1030,54 @@ partnerRing.renderOrder=10;
 partnerRing.visible=false;
 root.add(partnerRing);
 function comboHint(target) {
-  const partner=target?.partner;
-  const text=!partner?'':target.support
-    ? (target.level===3?'Three-child stack':'Two-child stack')+' · on '+partner.nickname+'’s back'
-    : 'Playgroup · tuck beside '+partner.nickname;
-  for(const id of ['comboHint','xrComboHint']) {
-    $(id).textContent=text;
-    $(id).hidden=!text;
+  const text=target?.actors?target.title+' · '+target.action:'';
+  for(const id of ['comboHint','xrComboHint']){
+    $(id).textContent=text;$(id).hidden=!text;
   }
-  partnerRing.visible=Boolean(partner && !driver && !tally && !auto);
-  if(partnerRing.visible) partnerRing.position.set(partner.x,.021,partner.z);
+  partnerRing.visible=Boolean(target?.actors && !driver && !tally && !auto);
+  if(partnerRing.visible)partnerRing.position.set(target.partner.x,.021,target.partner.z);
 }
 function findCombo(piece) {
-  for(const partner of parked) {
-    const stack=targetAt(partner.x,partner.z,piece);
-    if(stack.support) return stack;
-  }
-  for(const partner of parked) {
-    if(!partner.pose || partner.level!==1) continue;
-    for(const distance of [.16,.23,.31,.40,.49]) {
-      for(let i=0;i<8;i++) {
-        const angle=i*Math.PI/4;
-        const target=targetAt(partner.x+Math.sin(angle)*distance,partner.z+Math.cos(angle)*distance,piece);
-        if(target.partner && candidate(target,piece)) return target;
-      }
-    }
+  // Try an existing pair first so the path to a third child is discoverable.
+  const groups=[...parked].sort((a,b)=>(b.playgroup?.members.length??1)-(a.playgroup?.members.length??1));
+  for(const partner of groups){
+    const plan=groupFor(partner,piece);
+    if(plan)return plan;
   }
   return null;
 }
 function previewCombo() {
-  if(auto || tally || driver || !root.visible) return;
-  const piece=current();
-  if(suggestedTarget) {
-    const target=suggestedTarget;
-    suggestedTarget=null;
-    if(candidate(target,piece)) {
-      commitPlacement(target,piece);
-      aim(null);
-      return;
+  if(auto || tally || driver || !root.visible)return;
+  if(suggestedTarget){
+    commitPlacement(suggestedTarget,suggestedTarget.piece??current());aim(null);return;
+  }
+  if(!parked.length){
+    pose=3;refreshCarry();
+    const p=current();
+    const first=flatTarget(0,p.depth+.04);
+    suggestedTarget=candidate(first,p)?first:nearestSpace(p,true);
+    if(!suggestedTarget){say('There is no room for this child lying down in this setup.');refresh();return;}
+    say('Place the first child near the hood, then choose Find combo to bring in a playmate.');
+  }else{
+    suggestedTarget=findCombo(current());
+    if(!suggestedTarget){say('This child could not tuck into the existing groups here. Try a smaller child or start a group nearer the hood.');return;}
+    if(mode==='3d'){
+      const actors=suggestedTarget.actors;
+      const x=actors.reduce((n,a)=>n+a.target.x,0)/actors.length;
+      const z=actors.reduce((n,a)=>n+a.target.z,0)/actors.length;
+      const height=Math.max(...actors.map(a=>a.target.base+a.piece.height));
+      const extent=Math.max(...actors.map(a=>Math.hypot(a.target.x-x,a.target.z-z)+Math.max(a.piece.depth,a.piece.radius)));
+      groupFocus={x,z,y:height*.46,distance:Math.max(2.1,height*2.1,extent*3.4)};
+      setView();
     }
+    say('Previewing '+suggestedTarget.title+'. Both poses show where the children will fit. Select Place combo to keep it.');
   }
-  if(!parked.length) {
-    say('Place a child first. Try one lying down close to the hood.');
-    return;
-  }
-  if(!piece.pose) {
-    say('Change from standing to a play pose. Try lying down or sitting.');
-    return;
-  }
-  suggestedTarget=findCombo(piece);
-  if(!suggestedTarget) {
-    say('No combo fits this pose. Try a different pose or a shorter child.');
-    return;
-  }
-  aim(null);
-  refreshComboControls();
-  say('Blue ring marks the partner. Select Place combo to confirm.');
+  aim(null);refreshComboControls();
 }
 function refreshComboControls() {
   for(const button of document.querySelectorAll('[data-combo]')) {
     button.disabled=Boolean(auto || tally || driver || !root.visible);
-    button.textContent=suggestedTarget?'Place combo':'Find combo';
+    button.textContent=suggestedTarget?(suggestedTarget.actors?'Place combo':'Place first child'):parked.length?'Find combo':'Set up a combo';
     button.setAttribute('aria-pressed',String(Boolean(suggestedTarget)));
   }
 }
@@ -1254,17 +1087,20 @@ function aim(point) {
   carry.visible=Boolean((point || suggestedTarget) && !auto && !tally && !driver && root.visible);
   landing.visible=carry.visible;
   if(!carry.visible) {
+    if(shownPlan)refreshCarry();
     comboHint(null);
     showVisibility();
     return;
   }
-  const piece=current();
-  const target=suggestedTarget??targetAt(point.x,point.z,piece);
+  const target=suggestedTarget??targetAt(point.x,point.z,current());
+  const plan=target.actors?target:null;
+  if(shownPlan!==plan)refreshCarry(plan);
+  const piece=target.piece??current();
   carry.position.set(target.x,target.base,target.z);
   carry.rotation.y=(target.turn??0)*Math.PI/2;
   landing.position.set(target.x,.017,target.z);
   const hidden=fits(target,piece);
-  const valid=hidden && free(target,piece);
+  const valid=plan?true:hidden && free(target,piece);
   comboHint(valid?target:null);
   landing.material.color.set(valid?0xc9f6ba:0xff827f);
   showVisibility(carry,valid,!hidden);
@@ -1272,6 +1108,7 @@ function aim(point) {
 function cyclePose() {
   if(tally || auto) return;
   suggestedTarget=null;
+  groupCache.clear();
   pose=(pose+1)%poses.length;
   refreshCarry();
   aim(hovered);
@@ -1280,8 +1117,8 @@ function cyclePose() {
 function toggleKid(piece) {
   if(auto) return;
   if(tally) return;
-  if(piece.support || parked.some(other=>other.support===piece)) {
-    say('This child is holding their pose for the stack.');
+  if(piece.playgroup){
+    say(piece.playgroup.title+' · '+piece.playgroup.action);
     return;
   }
   const next=child(piece,(piece.pose+1)%poses.length);
@@ -1292,6 +1129,7 @@ function toggleKid(piece) {
   }
   const replacement=drawKid(next,piece,piece);
   parked[parked.indexOf(piece)]=replacement;
+  groupCache.clear();
   say(replacement.nickname+' · '+replacement.poseLabel+(fits(replacement,replacement)?' · hidden':' · visible'));
   refresh();
 }
@@ -1302,15 +1140,11 @@ function pickedKid() {
 }
 
 function nearestSpace(piece=current(),rotate=false) {
-  for(const floorPiece of parked) {
-    const stack=targetAt(floorPiece.x,floorPiece.z,piece);
-    if(stack.support && candidate(stack,piece)) return stack;
-  }
   let best=null;
   for(const turn of rotate?[0,1,2,3]:[0]) {
     const [width,depth]=footprint(piece,turn);
     search: for(let z=depth+.002;z<displayDepth;z+=searchStep) {
-      if(piece.height>forwardCeiling(z+depth)) break;
+      if(piece.height>Math.max(forwardCeiling(z-depth),forwardCeiling(z+depth))) break;
       for(let x=-sizes.width/2+width+.002;x<sizes.width/2-width;x+=searchStep) {
         const target=flatTarget(x,z,turn);
         if(candidate(target,piece)) {
@@ -1360,6 +1194,8 @@ function startAuto() {
     return;
   }
   tally=false;
+  groupFocus=null;setView();
+  suggestedTarget=null;
   auto={time:0};
   aim(null);
   refresh();
@@ -1379,6 +1215,11 @@ function tickAuto(time) {
       const cost=(trial.support?-.4:0)+width*depth+trial.z*.035+piece.height*.025;
       if(!best || cost<best.cost) best={piece,trial,cost};
     }
+    if(parked.length && (parked.length%4===2 || !best)){
+      const seed=options[parked.length%2?2:1];
+      const trial=findCombo(seed);
+      if(trial)best={piece:trial.piece,trial};
+    }
     if(!best) {
       auto=null;
       if(parked.length) {
@@ -1392,8 +1233,7 @@ function tickAuto(time) {
       return;
     }
     const {piece,trial}=best;
-    parked.push(drawKid(piece,trial));
-    if(trial.partner) reaction(trial.partner,trial.support?'worried':'laughing');
+    applyPlacement(trial,piece);
   }
   refresh();
 }
@@ -1430,7 +1270,10 @@ function refresh() {
 function resetGame() {
   auto=null;
   suggestedTarget=null;
+  groupCache.clear();
+  if(shownPlan)refreshCarry();
   demoFramed=false;
+  groupFocus=null;
   visiblePlaced=[];
   parked=[];
   clear(kids);
@@ -1450,6 +1293,7 @@ function resetGame() {
 }
 function advance() {
   suggestedTarget=null;
+  groupCache.clear();
   nextPerson=refill();
   refreshCarry();
   refresh();
@@ -1467,20 +1311,40 @@ function place(x,z) {
 }
 function commitPlacement(target,piece) {
   suggestedTarget=null;
-  const placed=drawKid(piece,target);
-  parked.push(placed);
-  if(target.partner) reaction(target.partner,target.support?'worried':'laughing');
+  if(!candidate(target,target.piece??piece)){say('That group no longer fits here.');refresh();return;}
+  applyPlacement(target,target.piece??piece);
   advance();
-  say(target.level===3?'Triple stack. All three are hidden.':target.level===2?
-    'Two hidden in one spot. Try two lying down with a sitter on top.':target.partner?
-      'Playgroup combo. '+piece.nickname+' made room beside '+target.partner.nickname+'.':'Hidden. Click a placed child to change pose.');
+  say(target.actors?target.title+' · '+target.action+' '+formatShare(target.saved):
+    'Hidden. Aim the next child near a playmate or select Find combo.');
+}
+function formatShare(saved){return 'Their floor footprints overlap by '+saved.toFixed(2)+' m².';}
+function applyPlacement(target,piece){
+  if(shownPlan)refreshCarry();
+  groupCache.clear();
+  if(!target.actors){parked.push(drawKid(piece,target));return;}
+  const group={kind:target.kind,title:target.title,action:target.action,saved:target.saved,members:[]};
+  target.actors.forEach((a,i)=>{
+    const expression=target.kind==='pile'&&a.target.level<target.actors.length?'worried':'laughing';
+    const fresh=drawKid(a.piece,a.target,a.original,expression);
+    const member=a.original??fresh;
+    if(a.original)Object.assign(member,fresh);
+    else parked.push(member);
+    member.playgroup=group;group.members.push(member);
+  });
+  group.members.sort((a,b)=>a.level-b.level);
 }
 function finish() {
   if(!parked.length || tally) return;
   tally=true;
+  suggestedTarget=null;
+  groupFocus=null;demoFramed=true;setView();
   const count=hiddenKids().length;
   const visible=parked.length-count;
-  for(const id of ['tally','xrTally']) $(id).textContent=count+' hidden · '+visible+' visible · '+parked.length+' placed';
+  const groups=[...new Set(parked.map(p=>p.playgroup).filter(Boolean))];
+  const ftReach=blindDistance(0);
+  const reach=Number.isFinite(ftReach)?' Ground first comes into view about '+(ftReach/.3048).toFixed(1)+' ft ahead.':'';
+  for(const id of ['tally','xrTally']) $(id).textContent=count+' hidden · '+visible+' visible · '+groups.length+
+    (groups.length===1?' playgroup.':' playgroups.')+reach+(mode==='3d'?' Switch to Driver’s view to check.':'');
   say('All '+parked.length+' were right in front of the hood.');
   refresh();
 }
@@ -1499,15 +1363,21 @@ for(const button of document.querySelectorAll('[data-finish]')) button.onclick=f
 for(const button of document.querySelectorAll('[data-reset]')) button.onclick=resetGame;
 document.querySelector('[data-pack]').onclick=()=>{
   const target=nearestSpace();
-  if(target) place(target.x,target.z);
+  if(target) commitPlacement(target,current());
   else say('This child has no open space in that posture. Try a lower pose or choose the next child.');
 };
 
 function setView() {
   if (mode !== '3d') return;
+  $('overview').hidden=!groupFocus||driver;
   if(driver) {
     camera.position.copy(eye());
     camera.lookAt(sizes.offset,sizes.hood*.76,5);
+  } else if(groupFocus){
+    const {x,y,z,distance}=groupFocus;
+    const d=distance*Math.max(1,.8/camera.aspect);
+    camera.position.set(x+d*Math.sin(azimuth)*Math.cos(altitude),y+d*Math.sin(altitude),z+d*Math.cos(azimuth)*Math.cos(altitude));
+    camera.lookAt(x,y,z);
   } else {
     const span=demoFramed?Math.max(2,...parked.map(piece=>piece.z+piece.depth)):0;
     const focusZ=demoFramed?(span-inch(profile.length))/2:.35;
@@ -1522,7 +1392,7 @@ function setView() {
 function syncView() {
   model.visible=neighborhood.visible=mode==='3d';
   driverAvatar.visible=mode==='3d' && !driver;
-  glass.visible=!driver;
+
   $('driver').setAttribute('aria-pressed',String(driver));
 }
 $('driver').onclick = () => {
@@ -1531,6 +1401,7 @@ $('driver').onclick = () => {
   setView();
   refresh();
 };
+$('overview').onclick=()=>{groupFocus=null;setView();};
 function pointerRay(x,y) {
   const bounds = screen.getBoundingClientRect();
   ray.setFromCamera(new T.Vector2((x-bounds.left)/bounds.width*2-1,1-(y-bounds.top)/bounds.height*2),camera);
@@ -1572,10 +1443,8 @@ canvas.onpointerup=e=>{
   const tap=Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)<8;
   if(mode==='camera' && marks.length<2) {
     if(tap) markCamera(e.clientX,e.clientY);
-  } else if(tap && gesture.piece && !gesture.orbit) {
-    const support=gesture.piece;
-    if(targetAt(support.x,support.z,current()).support) place(support.x,support.z);
-    else toggleKid(support);
+  } else if(tap && gesture.piece && !gesture.orbit && !driver) {
+    toggleKid(gesture.piece);
   } else if(!gesture.orbit && !driver && !gesture.piece) {
     const grip=groundPoint(e.clientX,e.clientY);
     if(grip) place(grip.x,grip.z);
@@ -1604,6 +1473,7 @@ function restartAlignment() {
 }
 function setMode(next) {
   mode = next;
+  groupFocus=null;$('overview').hidden=true;
   suggestedTarget=null;
   auto=null;
   aim(null);
@@ -1821,15 +1691,14 @@ $('xrTap').onclick = () => {
     return;
   }
   if(Math.abs(hit.y-groundY)>.18) {
-    say('Aim at the pavement in the yellow zone.');
+    say('Aim at level pavement within the wedge.');
     return;
   }
   const headset=renderer.xr.getCamera().getWorldPosition(v());
   ray.set(headset,hit.clone().sub(headset).normalize());
   const piece=pickedKid();
   if(piece) {
-    if(targetAt(piece.x,piece.z,current()).support) place(piece.x,piece.z);
-    else toggleKid(piece);
+    toggleKid(piece);
   } else {
     const point=root.worldToLocal(hit.clone());
     place(point.x,point.z);
@@ -1860,7 +1729,7 @@ renderer.setAnimationLoop((time,frame) => {
         const headset=renderer.xr.getCamera().getWorldPosition(v());
         ray.set(headset,hit.clone().sub(headset).normalize());
         const support=pickedKid();
-        if(support && targetAt(support.x,support.z,current()).support) point.set(support.x,0,support.z);
+        if(support && groupFor(support,current())) point.set(support.x,0,support.z);
       }
       aim(point && point.z>=-.35 && point.z<=displayDepth+1 ? point : null);
     }
