@@ -47,7 +47,6 @@
     <span id="puzzleAimKey" class="puzzle-aim-key" hidden>In reach</span>
     <span id="puzzleBackKey" class="puzzle-back-key" hidden>Go back</span>
     <span id="puzzleKeyboardHint" class="puzzle-keyboard-hint">Use arrow keys to choose a target and Enter to aim. Press Backspace to go back one kid.</span>
-    <span id="puzzleLandscapeHint">Turn your phone sideways for a wider board.</span>
   </div>
   <div class="screen" id="screen">
     <video id="video" muted playsinline hidden></video>
@@ -129,6 +128,13 @@
     </div>
     <details><summary>Controls &amp; playgroups</summary><p>On touch, tap or drag to aim, then lift your finger. Use Pose and Rotate with the ghost in place, then tap Place. Pinch the 3D scene to zoom and drag outside the wedge to orbit.</p><p>With a mouse, point at the pavement and click to place, or press Space while the scene is focused. Use R to change pose, Q to rotate, and the wheel to zoom. In Driver’s view, drag to look around from the seat.</p><p><strong>Find a move</strong> checks poses, rotations, and ways to share toys. It shows a ghost you can place or leave. <strong>Find playgroup</strong> looks for a child already on the ground who can share a toy with the next child. You can also aim beside a playmate yourself.</p><p>The round ends when the next child runs out of moves or you choose Let the driver leave. The potential shown at the end is the best score found by two practice runs with the same lineup and setup, or your score if it was higher.</p></details>
   </div>
+  <dialog id="puzzleRotate" aria-labelledby="puzzleRotateTitle" aria-describedby="puzzleRotateHelp">
+    <div class="round-card">
+      <h3 id="puzzleRotateTitle">Turn your device sideways</h3>
+      <p id="puzzleRotateHelp">Unlock screen rotation if it stays upright. The driver will wait.</p>
+      <div class="row"><button type="button">Continue in portrait</button></div>
+    </div>
+  </dialog>
   <dialog id="puzzleReview" aria-labelledby="puzzleReviewTitle" aria-describedby="puzzleReviewDescription">
     <div class="round-card">
       <h3 id="puzzleReviewTitle"></h3>

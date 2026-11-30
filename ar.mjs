@@ -89,7 +89,7 @@ sun.position.set(5,10,4);
 scene.add(sun);
 const screen = $('screen');
 const stage=screen.closest('.stage');
-const puzzleFullscreen=createPuzzleFullscreen(stage,$('puzzleFullscreen'));
+const puzzleFullscreen=createPuzzleFullscreen(stage,$('puzzleFullscreen'),$('puzzleRotate'),pauseForRotation);
 const touchDefault=window.matchMedia('(pointer: coarse)');
 let touchInput=touchDefault.matches;
 let aimedTarget=null;
@@ -2011,6 +2011,7 @@ function updatePuzzleAimMarks(){
 }
 function updatePuzzleControls(){
   const intro=puzzle.phase==='intro';
+  puzzleFullscreen.setPlaying(intro||puzzle.phase==='setup'&&puzzle.winAt==null);
   const editable=puzzle.phase==='setup'&&puzzle.winAt==null&&!driver;
   const revealing=puzzle.revealAt!=null;
   for(const [index,option] of Array.from($('puzzleLevel').options).entries())option.disabled=index>unlockedPuzzle;
@@ -2044,7 +2045,7 @@ function updatePuzzleControls(){
   updatePuzzleAimMarks();
 }
 function puzzleIsEditable(time){
-  return puzzle?.phase==='setup'&&puzzle.winAt==null&&!driver&&time<puzzle.deadline;
+  return puzzle?.phase==='setup'&&puzzle.winAt==null&&puzzle.rotationPausedAt==null&&!driver&&time<puzzle.deadline;
 }
 function tapPuzzleChild(piece){
   const time=performance.now();
@@ -2230,8 +2231,26 @@ function finishPuzzle(time){
   }
   $('puzzleStatus').textContent=reactionSuccess(target)+' The driver stopped.';
 }
+function pauseForRotation(waiting){
+  if(!puzzle)return;
+  const now=performance.now();
+  if(waiting){
+    puzzle.rotationPausedAt=now;
+    gameAudio.stopPhone();
+  }else if(puzzle.rotationPausedAt!=null){
+    // A phone turn is time away from the controls. Shift the pending beats
+    // and camera move so the driver gives the player the same time to finish.
+    const delay=now-puzzle.rotationPausedAt;
+    if(puzzle.deadline!=null)puzzle.deadline+=delay;
+    if(puzzle.introAt!=null)puzzle.introAt+=delay;
+    if(puzzle.follow?.from)puzzle.follow.start+=delay;
+    if(puzzle.preview)puzzle.preview.start+=delay;
+    puzzle.rotationPausedAt=null;
+    renderer.domElement.focus({preventScroll:true});
+  }
+}
 function tickPuzzle(time){
-  if(!puzzle||puzzle.phase==='left')return;
+  if(!puzzle||puzzle.phase==='left'||puzzle.rotationPausedAt!=null)return;
   if(puzzle.phase==='intro'){
     // Give the player the overview and starter close-up before spending any
     // of the driver's patience. The deadline then governs when aims count.
@@ -3410,7 +3429,7 @@ function framePuzzleBoard() {
     }
   }
   if(follow?.from){
-    const t=T.MathUtils.smoothstep(performance.now()-follow.start,0,follow.duration);
+    const t=T.MathUtils.smoothstep((puzzle.rotationPausedAt??performance.now())-follow.start,0,follow.duration);
     focus.lerpVectors(follow.from,focus,t);
     distance=T.MathUtils.lerp(follow.distance??distance,distance,t);
     if(t===1)follow.from=null;
@@ -4031,7 +4050,7 @@ renderer.setAnimationLoop((time,frame) => {
     puzzleAim.scale.setScalar(T.MathUtils.clamp(parked[puzzle.selected].radius+.15,.25,.38)*(1+.035*pulse));
     puzzleAim.material.opacity=.83+.065*pulse;
   }
-  if(puzzle?.follow?.from&&!driver)setView();
+  if(puzzle?.follow?.from&&puzzle.rotationPausedAt==null&&!driver)setView();
   tickEstimate();
   updateGesture(time);
   updateIdle(time);

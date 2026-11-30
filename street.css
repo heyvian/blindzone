@@ -216,7 +216,6 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 .puzzle-back-key { display: inline-flex; align-items: center; gap: 4px; color: var(--chain-amber); font-size: .74rem; white-space: nowrap; }
 .puzzle-back-key::before { content: "↶"; font-size: 1.1em; }
 .puzzle-keyboard-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#puzzleLandscapeHint { display: none; color: var(--console-muted); font-size: .75rem; }
 .puzzle-header {
   display: flex;
   flex-wrap: wrap;
@@ -587,7 +586,7 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 #startPuzzle { min-height: 46px; }
 .other-modes { color: var(--console-muted); }
 .other-modes .row { margin-top: 7px; }
-#puzzleReview {
+:is(#puzzleReview, #puzzleRotate) {
   width: min(417px, calc(100% - 28px));
   max-height: calc(100dvh - 28px);
   padding: 0;
@@ -595,8 +594,8 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   background: transparent;
   color: var(--console-text);
 }
-#puzzleReview .round-card { width: 100%; }
-#puzzleReview::backdrop { background: #18271d9c; }
+:is(#puzzleReview, #puzzleRotate) .round-card { width: 100%; }
+:is(#puzzleReview, #puzzleRotate)::backdrop { background: #18271d9c; }
 #puzzleReviewYard { color: var(--yellow-light); font-weight: 700; }
 #roundTotal { font-weight: 730; color: var(--yellow-light); }
 #roundPotential { color: #c8d9c9; }
@@ -864,9 +863,6 @@ main:has(.stage[data-immersive]) > :not(.layout) { visibility: hidden; }
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-@media (orientation: portrait) and (pointer: coarse) {
-  .stage[data-immersive] #puzzleLandscapeHint { display: block; flex-basis: 100%; }
 }
 @media (orientation: portrait) and (max-width: 520px) {
   .stage[data-immersive] > .stage-head { padding: 4px 8px; }

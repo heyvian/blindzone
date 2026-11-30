@@ -1,16 +1,29 @@
 // Short, wide layouts leave more space for the driveway and aim markers.
-// CSS fills the viewport immediately. Native fullscreen and orientation
-// locking are offered when the browser permits them on the same gesture.
-export function createPuzzleFullscreen(stage,button){
+// CSS fills the viewport immediately. Ask for native landscape when possible
+// and give portrait touch players a chance to rotate before play resumes.
+export function createPuzzleFullscreen(stage,button,rotate,onRotationPause){
   let available=false,immersive=false;
   let entering=false,leaving=false,wasNative=false;
+  let playing=false,portraitAllowed=false;
   let landscapeRequest;
   const ownsFullscreen=()=>document.fullscreenElement===stage;
+  const portrait=window.matchMedia('(orientation: portrait)');
+  const coarse=window.matchMedia('(pointer: coarse)');
+  const touchDevice=()=>navigator.maxTouchPoints>0||coarse.matches;
+
+  function offerRotation(){
+    const waiting=available&&immersive&&playing&&touchDevice()&&portrait.matches&&!portraitAllowed;
+    if(waiting===rotate.open)return;
+    if(waiting)rotate.showModal();
+    else rotate.close();
+    onRotationPause(waiting);
+  }
 
   function update(){
     stage.toggleAttribute('data-immersive',immersive);
     button.hidden=!available;
     button.textContent=immersive?'Exit full screen':'Full screen';
+    offerRotation();
   }
 
   function unlockLandscape(){
@@ -20,9 +33,8 @@ export function createPuzzleFullscreen(stage,button){
   }
 
   async function lockLandscape(){
-    const touch=window.navigator.maxTouchPoints>0||window.matchMedia?.('(pointer: coarse)')?.matches;
     const orientation=window.screen?.orientation;
-    if(!touch||typeof orientation?.lock!=='function'||landscapeRequest)return;
+    if(!touchDevice()||portraitAllowed||typeof orientation?.lock!=='function'||landscapeRequest)return;
     const request={orientation};
     landscapeRequest=request;
     try{
@@ -69,9 +81,29 @@ export function createPuzzleFullscreen(stage,button){
 
   function setAvailable(enabled){
     available=enabled;
+    if(!enabled){playing=false;portraitAllowed=false;}
     if(!enabled&&immersive)exit();
     else update();
   }
+
+  function setPlaying(value){
+    playing=value;
+    offerRotation();
+  }
+
+  function continuePortrait(){
+    portraitAllowed=true;
+    unlockLandscape();
+    offerRotation();
+  }
+
+  portrait.addEventListener('change',offerRotation);
+  coarse.addEventListener('change',offerRotation);
+  rotate.querySelector('button').addEventListener('click',continuePortrait);
+  rotate.addEventListener('cancel',event=>{
+    event.preventDefault();
+    continuePortrait();
+  });
 
   button.addEventListener('click',()=>{
     if(available)(immersive?exit:enter)();
@@ -88,5 +120,5 @@ export function createPuzzleFullscreen(stage,button){
     if(event.key==='Escape'&&immersive&&!stage.querySelector('dialog[open]'))exit();
   });
   update();
-  return {enter,exit,setAvailable};
+  return {enter,exit,setAvailable,setPlaying};
 }
