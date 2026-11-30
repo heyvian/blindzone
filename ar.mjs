@@ -7,6 +7,7 @@ import {traceSilhouette} from './silhouette.mjs';
 import {vehicles,testSource,testChart} from './vehicles.mjs';
 import {exterior} from './exterior.mjs';
 import {buildCoachwork,outdoorReflections} from './coachwork.mjs';
+import {bodyPart,faceFeatures,support as shapeSupport,contours as bodyContours} from './people.mjs';
 
 const $ = id => document.getElementById(id);
 const ft = value => value * .3048;
@@ -104,7 +105,7 @@ function box(group,w,h,d,x,y,z,mat) {
 }
 function clear(group) {
   group.traverse(mesh => {
-    if (mesh.geometry && mesh.geometry !== sphere) mesh.geometry.dispose();
+    if (mesh.geometry && mesh.geometry !== sphere && !mesh.geometry.userData.reusable) mesh.geometry.dispose();
   });
   group.clear();
 }
@@ -122,7 +123,7 @@ function fits(target,piece) {
     hull.slope=forwardSlope;hull.ceiling=-Infinity;
     for(const p of piece.bounds){
       const depth=-sin*p.x+cos*p.z;
-      const r=Math.hypot(...p.axes.map(a=>a.y-forwardSlope*(-sin*a.x+cos*a.z)));
+      const r=shapeSupport(p.kind,...p.axes.map(a=>a.y-forwardSlope*(-sin*a.x+cos*a.z)));
       hull.ceiling=Math.max(hull.ceiling,p.y-forwardSlope*depth+r);
     }
   }
@@ -225,7 +226,10 @@ function propose(actors,kind,title,action,anchor){
 function retargetHands(actor,targets){
   const p=actor.piece;
   const hip=atJoint(actor,v());
-  const role={...p.role,hands:targets.map(pt=>pt?jointAt(actor,pt):null)};
+  const hands=targets.map(pt=>pt?jointAt(actor,pt):null);
+  const look=hands.filter(Boolean).reduce((sum,pt)=>sum.add(pt),v()).multiplyScalar(1/hands.filter(Boolean).length).sub(p.head);
+  const role={...p.role,hands,lookYaw:T.MathUtils.clamp(Math.atan2(look.x,Math.max(.025,look.z)),-.67,.67),
+    lookPitch:T.MathUtils.clamp(Math.atan2(-look.y,Math.hypot(look.x,look.z)),.06,.75)};
   const updated=groupActor(child(p,p.pose,role),{...actor.target},actor.original);
   // An arm reaching sideways shifts the silhouette's centre. Keep the pelvis
   // planted at its original world position throughout the articulation.
@@ -245,10 +249,13 @@ function buildPile(host,piece,prone,saddlePosition=.32){
   ];
   const support=base.at(-1),p=support.piece;
   // Keep the rider over the pelvis and shoulder blades, away from the head.
-  const saddle=atJoint(support,p.shoulder.clone().multiplyScalar(saddlePosition));
+  const saddleRaw=p.shoulder.clone().multiplyScalar(saddlePosition);
+  if(prone)saddleRaw.x=p.bodyWidth*(saddlePosition<0?-.25:.25);
+  const saddle=atJoint(support,saddleRaw);
   const guest=child(passenger,prone?3:2,{kind:prone?'pancake':'ride',shareToy:true});
   if(guest.cm>p.cm*1.35)return null;
-  const target={...flatTarget(saddle.x,saddle.z,support.target.turn),level:base.length+1,support:support.original};
+  const turn=(support.target.turn+(prone?(saddlePosition<0?3:1):0))%4;
+  const target={...flatTarget(saddle.x,saddle.z,turn),level:base.length+1,support:support.original};
   let rider=groupActor(guest,target,swap?host:null);
   const joint=atJoint(rider,prone?guest.shoulder.clone().multiplyScalar(.36):v());
   target.x+=saddle.x-joint.x;target.z+=saddle.z-joint.z;
@@ -256,7 +263,7 @@ function buildPile(host,piece,prone,saddlePosition=.32){
   // Lower the posed rider onto the first actual contact with the supporting
   // body. Feet can straddle the torso without passing through a leg or a head.
   let rise=0;
-  for(const a of rider.parts)for(const b of support.parts){
+  for(const a of rider.parts.slice(prone?0:1,2))for(const b of support.parts.slice(0,2)){
     const contact=bodyContact(a,b);
     if(contact>0)rise=Math.max(rise,b.y+contact-a.y);
   }
@@ -266,17 +273,17 @@ function buildPile(host,piece,prone,saddlePosition=.32){
   if(!prone){
     const hands=[-1,1].map(s=>atJoint(support,v(s*p.bodyWidth*.31,p.shoulder.y+p.bodyWidth*.17,p.shoulder.z*.93)));
     rider=retargetHands(rider,hands);
-    let correction=0;
-    for(const a of rider.parts)for(const b of support.parts){
-      const contact=bodyContact(a,b);
-      if(contact>0 && Math.abs(a.y-b.y)+.010<contact)correction=Math.max(correction,b.y+contact-a.y-.004);
-    }
-    if(correction>.055)return null;
-    rider.target.base+=correction;rider.parts=solidParts(rider.target,rider.piece);
   }
+  let correction=0;
+  for(const a of rider.parts)for(const b of support.parts){
+    const contact=bodyContact(a,b);
+    if(contact>0 && Math.abs(a.y-b.y)+.010<contact)correction=Math.max(correction,b.y+contact-a.y-.004);
+  }
+  if(correction>.034)return null;
+  rider.target.base+=correction;rider.parts=solidParts(rider.target,rider.piece);
   const name=passenger.nickname,baseName=p.nickname,triple=base.length===2;
   return propose(swap?[rider,...base]:[...base,rider],'pile',triple?'Triple-decker':prone?'Pancake pile':'Backseat driver',
-    prone?name+' lies along '+baseName+'’s back and leaves a seat for one more.':
+    prone?name+' lies crosswise across '+baseName+'’s back and leaves a seat for one more.':
       name+' straddles '+baseName+'’s back and reaches for their shoulders.',host);
 }
 function buildPlaygroup(host,piece){
@@ -358,7 +365,7 @@ function groupFor(host,piece){
   let plan=null;
   if(host.pose===3 || host.playgroup?.kind==='pile'){
     const prone=!host.playgroup && piece.pose!==2;
-    for(const seat of [.32,.16,.49,.05]){
+    for(const seat of [.19,-.22,.38,-.43,.04,.58,-.60]){
       plan=buildPile(host,piece,prone,seat);
       if(plan)break;
     }
@@ -546,7 +553,7 @@ function contours(groups) {
     if(!avatar) continue;
     const transform=new T.Matrix4().multiplyMatrices(inverse,avatar.matrixWorld);
     for(const part of avatar.userData.silhouette??[]) {
-      matrices.push(new T.Matrix4().multiplyMatrices(transform,part));
+      matrices.push({matrix:new T.Matrix4().multiplyMatrices(transform,part.matrix),rings:bodyContours[part.kind]});
     }
   }
   const slope=forwardSlope;
@@ -643,24 +650,23 @@ function buildCabin() {
     box(model,.004,.029,.004,gauge.position.x,clusterY+.003,gauge.position.z-.004,tailLamp).rotation.z=sign*.63;
   }
   if(roof-dashTop>.34) {
-    box(model,.185,.055,.026,0,roof-.105,cowl-.06,rubber);
+    const windshieldRun=inch(profile.length)*(profile.body==='van'||profile.body==='sedan'?.16:.12);
+    box(model,.185,.055,.026,0,sizes.hoodRear+(roof-sizes.hoodRear)*.73-.05,cowl-windshieldRun*.85,rubber);
   }
 
   calmFace=new T.Group();
   shockedFace=new T.Group();
   driverAvatar.add(calmFace,shockedFace);
-  const faceZ=origin.z-.075;
-  roundedPart(driverAvatar,driverClothes,origin.x,origin.y-.362,origin.z-.082,.42,.53,.263);
-  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.161,faceZ,.10,.162,.101);
-  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.026,faceZ,.172,.226,.184);
-  roundedPart(driverAvatar,hairs[2],origin.x,origin.y+.057,faceZ-.020,.175,.115,.183);
-  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.030,origin.z+.015,.035,.057,.039);
+  const r=.117,headAt=v(origin.x,origin.y-r*.09,origin.z-r*.829);
+  bodyPart(driverAvatar,{kind:'jersey',point:v(origin.x,origin.y-.365,origin.z-.083),
+    half:v(.211,.258,.133),material:driverClothes},2);
+  roundedPart(driverAvatar,skins[2],origin.x,origin.y-.151,headAt.z,.10,.162,.101);
+  bodyPart(driverAvatar,{kind:'head',point:headAt,half:v(r*.84,r,r*.84),material:skins[2]});
+  for(const [group,expression] of [[calmFace,'neutral'],[shockedFace,'shocked']]){
+    group.position.copy(headAt);
+    faceFeatures(group,{r,style:0,hair:hairs[2],skin:skins[2],eyeColor:1,expression,adult:true});
+  }
   for(const sign of [-1,1]) {
-    roundedPart(calmFace,ink,origin.x+sign*.034,origin.y,origin.z+.011,.020,.012,.010);
-    roundedPart(shockedFace,shoe,origin.x+sign*.035,origin.y+.005,origin.z+.010,.038,.033,.014);
-    roundedPart(shockedFace,ink,origin.x+sign*.035,origin.y+.007,origin.z+.019,.014,.018,.009);
-    roundedPart(shockedFace,hairs[2],origin.x+sign*.039,origin.y+.036,origin.z+.010,.040,.010,.009).rotation.z=sign*.19;
-    roundedPart(driverAvatar,skins[2],origin.x+sign*.091,origin.y-.022,faceZ,.036,.054,.043);
     const shoulder=v(origin.x+sign*.173,origin.y-.245,origin.z-.071);
     const elbow=v(origin.x+sign*.195,origin.y-.431,origin.z+.104);
     const hand=v(origin.x+sign*.144,wheelY+.044,wheelZ-.016);
@@ -672,8 +678,7 @@ function buildCabin() {
     driverLimb(hip,knee,denim,.074);
     driverLimb(knee,v(knee.x,knee.y-.30,origin.z+.41),denim,.057);
   }
-  roundedPart(calmFace,ink,origin.x,origin.y-.062,origin.z+.008,.026,.005,.010);
-  roundedPart(shockedFace,ink,origin.x,origin.y-.060,origin.z+.010,.031,.036,.012);
+
   shockedFace.visible=false;
   const belt=box(driverAvatar,.036,.40,.012,origin.x-.012,origin.y-.348,origin.z+.050,rubber);
   belt.rotation.z=.56;
@@ -681,8 +686,9 @@ function buildCabin() {
 function driverLimb(a,b,mat,radius) {
   const length=b.clone().sub(a).length();
   const mid=a.clone().lerp(b,.5);
-  const mesh=roundedPart(driverAvatar,mat,mid.x,mid.y,mid.z,radius*2,length+.056,radius*2);
-  mesh.quaternion.setFromUnitVectors(v(0,1,0),b.clone().sub(a).normalize());
+  const kind=mat===driverClothes?'sleeve':mat===denim?'thigh':'forearm';
+  bodyPart(driverAvatar,{kind,material:mat,point:mid,half:v(radius,length*.5+.018,radius),
+    direction:b.clone().sub(a).normalize(),denim:mat===denim});
 }
 
 function rebuild(reset, realign = true) {
@@ -693,8 +699,8 @@ function rebuild(reset, realign = true) {
   buildCabin();
   syncView();
   const formatDistance=distance=>distance===Infinity?'over 29.5 ft':(distance/.3048).toFixed(1)+' ft';
-  $('distance').textContent='Modeled reach straight ahead · ground '+formatDistance(blindDistance(0))+
-    ' · 29 in target '+formatDistance(blindDistance(probe));
+  $('distance').textContent='Ground first visible '+formatDistance(blindDistance(0))+
+    ' ahead · 29 in cone '+formatDistance(blindDistance(probe));
   if(reset) resetGame();
   if (mode === 'camera' && marks.length === 2) alignCamera();
   if (mode === 'xr' && session && reset && realign) restartAlignment();
@@ -749,7 +755,17 @@ function reachArm(shoulder,target,pole,upper,lower) {
     .addScaledVector(side,Math.sqrt(Math.max(0,upper*upper-along*along)));
   return [elbow,reach];
 }
-function child(person,pose,role=null) {
+const poseCache=new WeakMap();
+function child(person,pose,role=null){
+  const identity=person.identity??person;
+  if(role?.hands)return buildChild(identity,pose,role);
+  let entries=poseCache.get(identity);
+  if(!entries){entries=new Map();poseCache.set(identity,entries);}
+  const key=[pose,role?.kind,role?.fold,role?.shareToy].join('/');
+  if(!entries.has(key))entries.set(key,buildChild(identity,pose,role));
+  return entries.get(key);
+}
+function buildChild(person,pose,role) {
   const {age,cm,width}=types[person.type];
   const tall=cm/100, w=ft(width)*(person.build??1);
   const reaching=pose===1;
@@ -759,9 +775,10 @@ function child(person,pose,role=null) {
     ? {back:stance[0]+(variant-1)*5,thigh:stance[1]+(variant-1)*3,
       shin:stance[2]-(variant-1)*2,spread:.29+variant*.11,fold:.13}
     : [standingVariants,null,sittingVariants,bellyVariants][pose][variant];
-  if(role?.kind==='brace')config={...bellyVariants[variant],back:87,upper:150,fore:64,spread:.21};
-  if(role?.kind==='pancake')config={...bellyVariants[variant],back:90,upper:118,fore:73,spread:.14};
-  if(role?.kind==='ride')config={...sittingVariants[1],back:24,thigh:106,shin:236,spread:1.02,fold:-.42};
+  if(pose===3)config={...config,back:[75,82,78][variant],thigh:272,shin:267};
+  if(role?.kind==='brace')config={...config,back:78,spread:.21};
+  if(role?.kind==='pancake')config={...config,back:82,spread:.14};
+  if(role?.kind==='ride')config={...sittingVariants[1],back:27,thigh:91,shin:233,spread:1.27,fold:.33};
   if(role?.kind==='helper' && pose===2)config={...sittingVariants[role.fold??1],back:32};
   if(role?.kind==='host' && pose===2)config={...sittingVariants[0],back:18,spread:1.00};
   const bucket=reaching?{x:(variant-1)*w*.17,z:0,radius:Math.min(.115,.083+tall*.018),
@@ -771,40 +788,46 @@ function child(person,pose,role=null) {
     const rad=angle*Math.PI/180;
     return v(a.x+Math.sin(yaw)*Math.sin(rad)*length,a.y+Math.cos(rad)*length,a.z+Math.cos(yaw)*Math.sin(rad)*length);
   };
-  function orb(material,point,x,y,z) {
-    components.push({material,point,half:v(x,y,z)});
+  function orb(material,point,x,y,z,kind,opts={}) {
+    components.push({material,point,half:v(x,y,z),kind,...opts});
   }
-  function limb(material,a,b,rx,rz) {
+  function limb(material,a,b,rx,rz,kind,opts={}) {
     const length=b.clone().sub(a).length();
     const half=v(rx,length/2+.013,rz);
     const direction=b.clone().sub(a).normalize();
-    components.push({material,point:a.clone().lerp(b,.5),half,direction});
+    components.push({material,point:a.clone().lerp(b,.5),half,direction,kind,...opts});
   }
-  const skin=skins[person.palette], hair=hairs[person.palette], shirt=shirts[person.shirt];
-  const pants=person.shorts?shirt:denim;
+  const skin=skins[person.palette], hair=hairs[person.hairColor??person.palette], shirt=shirts[person.shirt];
+  const pants=denim;
   const hip=v();
   const shoulder=extend(hip,tall*.276,config.back);
   const headRadius=tall*(person.type<2?.113:.093);
   const neck=extend(shoulder,tall*.047,config.back);
   const head=extend(neck,headRadius*.75,reaching?95:pose===3?61:0);
-  const headPitch=reaching?(age<=2?.39:age<=6?.57:.69):role?.kind==='ride'?.24:role?.kind==='helper'?.34:0;
-  const headPoint=(x,y,z)=>v(head.x+x,head.y+Math.cos(headPitch)*y-Math.sin(headPitch)*z,
-    head.z+Math.sin(headPitch)*y+Math.cos(headPitch)*z);
+  const headPitch=role?.lookPitch??(reaching?(age<=2?.39:age<=6?.57:.69):role?.kind==='ride'?.24:role?.kind==='helper'?.34:pose===3?.15:0);
+  const headYaw=role?.lookYaw??(variant-1)*.08;
+  const headPoint=(x,y,z)=>v(x,y,z).applyAxisAngle(v(1,0,0),headPitch).applyAxisAngle(v(0,1,0),headYaw).add(head);
   const feet=[];
-  limb(shirt,hip,shoulder,w*.36,w*.235);
-  orb(pants,hip,w*.285,tall*.051,w*.20);
+  limb(shirt,hip,shoulder,w*.37,w*.245,'jersey');
+  orb(pants,hip,w*.293,tall*.055,w*.21,'pelvis');
   limb(skin,shoulder,head,headRadius*.34,headRadius*.36);
-  orb(skin,head,headRadius*.83,headRadius,headRadius*.83);
-  orb(hair,headPoint(0,headRadius*.51,-headRadius*.14),headRadius*.88,headRadius*.54,headRadius*.85);
-  if(person.hairStyle===3) orb(hair,headPoint(0,headRadius*.71,-headRadius*.55),headRadius*.42,headRadius*.36,headRadius*.45);
-  const wrists=[];
+  orb(skin,head,headRadius*.84,headRadius,headRadius*.84,'head',{pitch:headPitch,yaw:headYaw});
+  orb(hair,headPoint(0,headRadius*.34,-headRadius*.08),headRadius*.90,headRadius*.77,headRadius*.90,'hairHull',{proxy:true});
+  orb(skin,headPoint(0,-headRadius*.157,headRadius*.89),headRadius*.118,headRadius*.09,headRadius*.105,'nose',{proxy:true});
+  if(person.hairStyle===3)orb(hair,headPoint(0,headRadius*.20,-headRadius*.83),headRadius*.21,headRadius*.36,headRadius*.22,'braid',{proxy:true});
+  const wrists=[],arms=[];
   if(bucket) bucket.z=shoulder.z+tall*.115;
   for(const side of [-1,1]) {
     const thigh=v(side*w*.145,hip.y,hip.z);
     const knee=extend(thigh,tall*.208,config.thigh,side*config.spread);
     const ankle=extend(knee,tall*.206,config.shin,-side*(config.fold??0));
-    limb(pants,thigh,knee,w*.132,w*.142);
-    limb(person.shorts?skin:denim,knee,ankle,w*.098,w*.098);
+    if(person.shorts){
+      const hem=thigh.clone().lerp(knee,.77);
+      limb(pants,thigh,hem,w*.157,w*.168,'thigh',{denim:true});
+      limb(skin,hem.clone().lerp(thigh,.06),knee,w*.123,w*.132,'thigh');
+    }else limb(pants,thigh,knee,w*.151,w*.160,'thigh',{denim:true});
+    orb(person.shorts?skin:pants,knee,w*.101,w*.100,w*.102);
+    limb(person.shorts?skin:denim,knee,ankle,w*.105,w*.105,'calf',{denim:!person.shorts});
     feet.push(v(ankle.x,ankle.y-tall*.023,ankle.z+(pose===3?-.031:tall*.035)));
     if(reaching) orb(pants,knee,w*.115,w*.122,w*.118);
     const socket=v(side*w*.31,shoulder.y,shoulder.z);
@@ -817,57 +840,62 @@ function child(person,pose,role=null) {
       const target=v(bucket.x+side*grip,
         ground+bucket.height+bucket.radius*bucket.lean*.83,bucket.z-.01);
       [elbow,wrist]=reachArm(socket,target,v(side*.83,-.081,-.55),tall*.151,tall*.137);
+    } else if(pose===3){
+      const drop=socket.y+tall*.05-w*.084,dx=side*tall*(.033+.009*variant);
+      elbow=v(socket.x+dx,socket.y-drop,socket.z+Math.sqrt(Math.max(0,(tall*.151)**2-drop*drop-dx*dx)));
+      const dy=tall*.008,sideStep=-side*tall*(.045+.011*variant);
+      wrist=v(elbow.x+sideStep,elbow.y+dy,elbow.z+Math.sqrt((tall*.137)**2-sideStep*sideStep-dy*dy));
     } else {
       elbow=extend(socket,tall*.151,config.upper);
       wrist=extend(elbow,tall*.137,config.fore+(side===1&&variant===2?-8:0));
     }
-    limb(shirt,socket,socket.clone().lerp(elbow,.44),w*.118,w*.12);
-    limb(skin,socket.clone().lerp(elbow,.43),elbow,w*.086,w*.086);
-    limb(skin,elbow,wrist,w*.079,w*.078);
-    orb(skin,wrist,w*.078,tall*.024,w*.078);
+    const armStart=components.length;
+    limb(shirt,socket,socket.clone().lerp(elbow,.47),w*.125,w*.13,'sleeve');
+    limb(skin,socket.clone().lerp(elbow,.40),elbow,w*.092,w*.090,'arm');
+    orb(skin,elbow,w*.072,w*.076,w*.072);
+    limb(skin,elbow,wrist,w*.085,w*.081,'forearm');
+    orb(skin,wrist,w*.080,tall*.024,w*.085,'palm');
+    const grip=v(side*w*.026,-tall*.012,reaching?-.004:tall*.006);
+    for(let j=0;j<4;j++)orb(skin,wrist.clone().add(grip).add(v((j-1.5)*w*.037,0,tall*.010)),
+      w*.020,tall*(.014-.002*Math.abs(j-1)),w*.027,'finger');
+    orb(skin,wrist.clone().add(v(-side*w*.068,0,tall*.008)),w*.032,tall*.012,w*.036,'thumb');
+    arms.push({start:armStart,end:components.length,socket,elbow,wrist,side});
     wrists.push(wrist);
     orb(skin,headPoint(side*headRadius*.82,0,0),headRadius*.16,headRadius*.23,headRadius*.15);
-    orb(ink,headPoint(side*headRadius*.31,headRadius*.06,headRadius*.77),headRadius*.082,headRadius*.093,headRadius*.036);
-    if(person.hairStyle===1 || person.hairStyle===2) {
-      orb(hair,headPoint(side*headRadius*.77,headRadius*.14,-headRadius*.27),
-        headRadius*.22,headRadius*(person.hairStyle===1?.64:.28),headRadius*.51);
-    }
+    if(person.hairStyle===2)orb(hair,headPoint(side*headRadius*.72,headRadius*.12,-headRadius*.41),
+      headRadius*.21,headRadius*.44,headRadius*.22,'braid',{proxy:true});
   }
-  for(const foot of feet) orb(shoe,foot,w*.118,tall*.031,tall*.068);
-  function extent(part,axis) {
-    const along=part.direction?.[axis]??(axis==='y'?1:0);
-    const across=axis==='z'?part.half.z:part.half.x;
-    const radial=axis==='y'?Math.max(part.half.x,part.half.z):across;
-    return part.direction
-      ? Math.hypot(along*part.half.y,Math.sqrt(Math.max(0,1-along*along))*radial)
-      : part.half[axis];
+  for(const foot of feet)orb(shirts[(person.shirt+3)%shirts.length],foot,w*.127,tall*.035,tall*.070,'sneaker',{yaw:pose===3?Math.PI:0});
+  for(const part of components){
+    const {half,direction,pitch,yaw}=part;
+    part.axes=[v(half.x,0,0),v(0,half.y,0),v(0,0,half.z)];
+    if(direction){const q=new T.Quaternion().setFromUnitVectors(v(0,1,0),direction);part.axes.forEach(a=>a.applyQuaternion(q));}
+    if(pitch)part.axes.forEach(a=>a.applyAxisAngle(v(1,0,0),pitch));
+    if(yaw)part.axes.forEach(a=>a.applyAxisAngle(v(0,1,0),yaw));
   }
-  const bottom=Math.min(...components.map(part=>part.point.y-extent(part,'y')));
-  const top=Math.max(...components.map(part=>part.point.y+extent(part,'y')));
-  const near=Math.min(...components.map(part=>part.point.z-extent(part,'z')));
-  const far=Math.max(...components.map(part=>part.point.z+extent(part,'z')));
+  const reach=(part,axis,sign)=>shapeSupport(part.kind,...part.axes.map(a=>sign*a[axis]));
+  const bottom=Math.min(...components.map(p=>p.point.y-reach(p,'y',-1)));
+  const top=Math.max(...components.map(p=>p.point.y+reach(p,'y',1)));
+  const near=Math.min(...components.map(p=>p.point.z-reach(p,'z',-1)));
+  const far=Math.max(...components.map(p=>p.point.z+reach(p,'z',1)));
   const scale=pose===0?tall/(top-bottom):child(person,0).scale;
   const center=(near+far)/2;
-  const bounds=components.filter(part=>part.material!==ink).map(({point,half,direction})=>{
-    const axes=[v(half.x,0,0),v(0,half.y,0),v(0,0,half.z)];
-    if(direction){
-      const q=new T.Quaternion().setFromUnitVectors(v(0,1,0),direction);
-      axes.forEach(axis=>axis.applyQuaternion(q));
-    }
-    axes.forEach(axis=>axis.multiplyScalar(scale));
-    return {x:point.x*scale,y:(point.y-bottom)*scale,z:(point.z-center)*scale,axes,
-      w:Math.hypot(...axes.map(a=>a.x)),h:Math.hypot(...axes.map(a=>a.y)),d:Math.hypot(...axes.map(a=>a.z))};
+  const bounds=components.filter(part=>part.material!==ink).map(({point,axes,kind})=>{
+    axes=axes.map(axis=>axis.clone().multiplyScalar(scale));
+    const radius=axis=>Math.max(shapeSupport(kind,...axes.map(a=>a[axis])),shapeSupport(kind,...axes.map(a=>-a[axis])));
+    return {x:point.x*scale,y:(point.y-bottom)*scale,z:(point.z-center)*scale,axes,kind,
+      w:radius('x'),h:radius('y'),d:radius('z')};
   });
   const envelopes=[0,1,2,3].map(turn=>{
     const parts=solidParts(flatTarget(0,0,turn),{bounds});
     return {left:Math.min(...parts.map(p=>p.x-p.w)),right:Math.max(...parts.map(p=>p.x+p.w)),
       near:Math.min(...parts.map(p=>p.z-p.d)),far:Math.max(...parts.map(p=>p.z+p.d))};
   });
-  return {...person,role,age,cm,pose,poseLabel:config.label??poses[pose],bucket,height:(top-bottom)*scale,
+  return {...person,identity:person,role,age,cm,pose,poseLabel:config.label??poses[pose],bucket,height:(top-bottom)*scale,
     depth:Math.max(-envelopes[0].near,envelopes[0].far),radius:Math.max(-envelopes[0].left,envelopes[0].right),
-    supportHeight:(shoulder.y+w*.235-bottom)*scale,head,headRadius,headPitch,components,bottom,
+    head,headRadius,headPitch,headYaw,components,bottom,
     center,scale,toyZ:Math.min(far-.045,Math.max(...wrists.map(p=>p.z))+.045),
-    shoulder,wrists,bodyWidth:w,bounds,envelopes};
+    shoulder,wrists,arms,bodyWidth:w,bounds,envelopes};
 }
 function makeKid(piece,expression='neutral') {
   const group=new T.Group();
@@ -875,19 +903,17 @@ function makeKid(piece,expression='neutral') {
   rig.position.set(0,-piece.bottom*piece.scale,-piece.center*piece.scale);
   rig.scale.setScalar(piece.scale);
   group.add(rig);
-  for(const {material,point,half,direction} of piece.components) {
-    const mesh=roundedPart(rig,material,point.x,point.y,point.z,half.x*2,half.y*2,half.z*2);
-    if(direction) mesh.quaternion.setFromUnitVectors(v(0,1,0),direction);
-    mesh.userData.silhouette=material!==ink;
+  for(const part of piece.components) {
+    const mesh=bodyPart(rig,part,piece.outfit);
+    mesh.visible=!part.proxy;
+    mesh.userData.silhouette=part.kind??true;
   }
-  const {head,headRadius:r}=piece;
-  for(let i=-2;i<=2;i++) {
-    const offset=expression==='laughing'?.035*i*i:expression==='worried'?-.023*i*i:0;
-    const y=-r*.37+offset*r,z=r*(.80-.025*Math.abs(i));
-    roundedPart(rig,ink,i*r*.132,head.y+y*Math.cos(piece.headPitch)-z*Math.sin(piece.headPitch),
-      head.z+y*Math.sin(piece.headPitch)+z*Math.cos(piece.headPitch),
-      r*.18,r*(expression==='laughing'?.17:.066),r*.083);
-  }
+  const face=new T.Group();face.position.copy(piece.head);face.rotation.set(piece.headPitch,piece.headYaw,0,'YXZ');
+  rig.add(face);
+  const eyes=faceFeatures(face,{r:piece.headRadius,style:piece.hairStyle,eyeColor:piece.eyeColor,
+    skin:skins[piece.palette],hair:hairs[piece.hairColor??piece.palette],expression});
+  group.userData.eyes=eyes;
+  group.userData.rig=rig;
   if(piece.bucket) addBucket(rig,piece);
   else if(piece.pose!==0 && !piece.role?.shareToy) {
     const x=0,z=piece.toyZ,y=piece.bottom;
@@ -910,7 +936,7 @@ function makeKid(piece,expression='neutral') {
   group.updateMatrixWorld(true);
   const silhouette=[];
   group.traverse(part=>{
-    if(part.userData.silhouette) silhouette.push(part.matrixWorld.clone());
+    if(part.userData.silhouette) silhouette.push({matrix:part.matrixWorld.clone(),kind:part.userData.silhouette});
   });
   group.userData.silhouette=silhouette;
   return group;
@@ -927,6 +953,7 @@ function person(type,compact=false) {
   const random=limit=>Math.floor(Math.random()*limit);
   return {type,palette:random(skins.length),hairStyle:random(4),shirt:random(shirts.length),
     shorts:Math.random()<.4,build:compact?.82:[.78,.91,1.04,1.21,1.39][random(5)],
+    hairColor:random(hairs.length),eyeColor:random(4),outfit:random(3),
     toy:Math.random()<.5?'doll':'car',nickname:names[random(names.length)],line:random(4),
     variants:poses.map(()=>random(3))};
 }
@@ -951,11 +978,12 @@ function mergeAvatar(avatar) {
   avatar.updateMatrixWorld(true);
   const byMaterial=new Map();
   avatar.traverse(mesh=>{
-    if(!mesh.geometry) return;
+    if(!mesh.geometry || !mesh.visible) return;
     if(!byMaterial.has(mesh.material)) byMaterial.set(mesh.material,[]);
     byMaterial.get(mesh.material).push(mesh.geometry.clone().applyMatrix4(mesh.matrixWorld));
   });
   avatar.clear();
+  delete avatar.userData.rig;delete avatar.userData.eyes;
   for(const [mat,parts] of byMaterial) {
     const geometry=mergeGeometries(parts);
     for(const part of parts) part.dispose();
@@ -965,6 +993,11 @@ function mergeAvatar(avatar) {
 }
 function drawKid(piece,target,previous,expression='neutral') {
   const group=mergeAvatar(makeKid(piece,expression));
+  if(target.base<.01){
+    const shadow=new T.Mesh(groundDecal,groundShade);
+    shadow.position.y=.002;shadow.scale.set(piece.radius*2.4,1,piece.depth*2.16);
+    shadow.raycast=()=>{};group.add(shadow);
+  }
   group.position.set(target.x,target.base,target.z);
   group.rotation.y=(target.turn??0)*Math.PI/2;
   if(previous) {
@@ -975,6 +1008,13 @@ function drawKid(piece,target,previous,expression='neutral') {
   const {x,z,base,level,support,turn}=target;
   return {...piece,x,z,base,level,support,turn,group,parts:solidParts(target,piece)};
 }
+const groundDecal=new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+groundDecal.userData.reusable=true;
+const shadeCanvas=document.createElement('canvas');shadeCanvas.width=shadeCanvas.height=64;
+const shadeContext=shadeCanvas.getContext('2d'),fade=shadeContext.createRadialGradient(32,32,0,32,32,32);
+fade.addColorStop(0,'rgba(27,36,30,.35)');fade.addColorStop(.53,'rgba(27,36,30,.20)');fade.addColorStop(1,'rgba(27,36,30,0)');
+shadeContext.fillStyle=fade;shadeContext.fillRect(0,0,64,64);
+const groundShade=new T.MeshBasicMaterial({map:new T.CanvasTexture(shadeCanvas),transparent:true,depthWrite:false});
 const ghostMaterials=new Map();
 let hovered=null;
 const groupPreview=new T.Group();
@@ -1017,10 +1057,7 @@ function groundPoint(x,y) {
 }
 function pointerAim(x,y) {
   const point=groundPoint(x,y);
-  const childUnderPointer=pickedKid();
-  if(childUnderPointer && groupFor(childUnderPointer,current())) {
-    return v(childUnderPointer.x,0,childUnderPointer.z);
-  }
+  if(!suggestedTarget && pickedKid())return null;
   return point;
 }
 let suggestedTarget=null;
@@ -1048,6 +1085,7 @@ function findCombo(piece) {
 }
 function previewCombo() {
   if(auto || tally || driver || !root.visible)return;
+  endGesture();
   if(suggestedTarget){
     commitPlacement(suggestedTarget,suggestedTarget.piece??current());aim(null);return;
   }
@@ -1094,7 +1132,10 @@ function aim(point) {
   }
   const target=suggestedTarget??targetAt(point.x,point.z,current());
   const plan=target.actors?target:null;
-  if(shownPlan!==plan)refreshCarry(plan);
+  if(shownPlan!==plan){
+    if(plan)endGesture();
+    refreshCarry(plan);
+  }
   const piece=target.piece??current();
   carry.position.set(target.x,target.base,target.z);
   carry.rotation.y=(target.turn??0)*Math.PI/2;
@@ -1136,6 +1177,8 @@ function toggleKid(piece) {
 function pickedKid() {
   const picked=ray.intersectObjects(kids.children,true)[0]?.object;
   if(!picked) return null;
+  const moving=gesture?.actors.find(a=>a.live.getObjectById(picked.id));
+  if(moving)return moving.member;
   return parked.find(piece=>piece.group.getObjectById(picked.id));
 }
 
@@ -1268,6 +1311,7 @@ function refresh() {
   else showVisibility();
 }
 function resetGame() {
+  endGesture();
   auto=null;
   suggestedTarget=null;
   groupCache.clear();
@@ -1319,6 +1363,7 @@ function commitPlacement(target,piece) {
 }
 function formatShare(saved){return 'Their floor footprints overlap by '+saved.toFixed(2)+' m².';}
 function applyPlacement(target,piece){
+  endGesture();
   if(shownPlan)refreshCarry();
   groupCache.clear();
   if(!target.actors){parked.push(drawKid(piece,target));return;}
@@ -1332,6 +1377,75 @@ function applyPlacement(target,piece){
     member.playgroup=group;group.members.push(member);
   });
   group.members.sort((a,b)=>a.level-b.level);
+  if(!auto)beginGesture(group);
+}
+
+// A playmate reaches in, makes contact, and the other child acknowledges them.
+// Feet, pelvis and load-bearing torsos remain anchored. The IK chain keeps
+// upper-arm and forearm lengths fixed throughout the motion.
+let gesture=null;
+function endGesture(){
+  if(!gesture)return;
+  for(const {member,live} of gesture.actors){
+    kids.remove(live);member.group.visible=true;
+  }
+  gesture=null;
+}
+function beginGesture(group){
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const actors=[];
+  for(const [i,member] of group.members.entries()){
+    const index=member.role?.hands?.[0]?0:member.role?.hands?.[1]?1:(member.variants[2]%2);
+    const arm=member.arms[index];
+    const final=arm.wrist.clone(),rest=final.clone().lerp(arm.socket,.31);
+    rest.x+=arm.side*member.bodyWidth*.18;
+    rest.y+=member.cm*.00034;
+    // Try a smaller gesture when a neighbour or the wedge is close.
+    let windup=null;
+    for(const gain of [1,.45]){
+      const start=final.clone().lerp(rest,gain),others=group.members.filter(m=>m!==member);
+      const pathClear=[.34,.67,1].every(t=>{
+        const goal=final.clone().lerp(start,t);
+        const hands=member.arms.map((a,j)=>j===index?goal:a.wrist);
+        const moved=child(member,member.pose,{...member.role,hands});
+        const target={...member},fixed=atJoint(groupActor(member,member),v());
+        const at=atJoint(groupActor(moved,target),v());
+        target.x+=fixed.x-at.x;target.z+=fixed.z-at.z;target.base+=fixed.y-at.y;
+        const parts=solidParts(target,moved);
+        return fits(target,moved)&&!others.some(o=>collides(parts,o.parts))&&
+          !parked.some(o=>o.playgroup!==group&&collides(parts,o.parts));
+      });
+      if(pathClear){windup=start;break;}
+    }
+    const expr=group.kind==='pile'&&member.level<group.members.length?'worried':'laughing';
+    const live=makeKid(member,expr);live.position.copy(member.group.position);live.rotation.copy(member.group.rotation);
+    member.group.visible=false;kids.add(live);
+    actors.push({member,live,arm,windup,final,delay:i*.17});
+  }
+  gesture={actors,start:performance.now()};
+}
+function updateGesture(time){
+  if(!gesture)return;
+  const elapsed=(time-gesture.start)/1000;
+  if(elapsed>1.40){endGesture();return;}
+  for(const {member,live,arm,windup,final,delay} of gesture.actors){
+    const t=T.MathUtils.clamp((elapsed-delay)/.83,0,1);
+    const blink=Math.max(0,1-Math.abs(t-.76)*20);
+    live.userData.eyes.scale.y=1-blink*.85;
+    if(!windup)continue;
+    const wrist=final.clone().lerp(windup,1-t*t*(3-2*t));
+    const [elbow,hand]=reachArm(arm.socket,wrist,v(arm.side*.86,-.4,-.34),member.cm*.00151,member.cm*.00137);
+    const meshes=live.userData.rig.children,start=arm.start;
+    function setSegment(mesh,a,b){
+      mesh.position.copy(a).lerp(b,.5);
+      mesh.quaternion.setFromUnitVectors(v(0,1,0),b.clone().sub(a).normalize());
+    }
+    setSegment(meshes[start],arm.socket,arm.socket.clone().lerp(elbow,.47));
+    setSegment(meshes[start+1],arm.socket.clone().lerp(elbow,.40),elbow);
+    meshes[start+2].position.copy(elbow);setSegment(meshes[start+3],elbow,hand);
+    const shift=hand.sub(final);
+    for(let j=start+4;j<arm.end;j++)meshes[j].position.copy(member.components[j].point).add(shift);
+  }
 }
 function finish() {
   if(!parked.length || tally) return;
@@ -1394,6 +1508,7 @@ function syncView() {
   driverAvatar.visible=mode==='3d' && !driver;
 
   $('driver').setAttribute('aria-pressed',String(driver));
+  $('driver').textContent=driver?'Street view':'Driver’s view';
 }
 $('driver').onclick = () => {
   driver = !driver;
@@ -1495,6 +1610,7 @@ function setMode(next) {
     marks = [];
     setView();
     refresh();
+    if(!parked.length)aim(v(0,0,Math.max(.38,current().depth+.07)));
     say('Aim the ghost to place. R or right-click changes pose. Drag outside the wedge to orbit.');
   } else restartAlignment();
 }
@@ -1724,17 +1840,18 @@ renderer.setAnimationLoop((time,frame) => {
     reticle.visible = !!hit;
     if(hit) reticle.position.copy(hit);
     if(marks.length===2) {
-      const point=hit && Math.abs(hit.y-groundY)<.18 ? root.worldToLocal(hit.clone()) : null;
+      let point=hit && Math.abs(hit.y-groundY)<.18 ? root.worldToLocal(hit.clone()) : null;
       if(point) {
         const headset=renderer.xr.getCamera().getWorldPosition(v());
         ray.set(headset,hit.clone().sub(headset).normalize());
         const support=pickedKid();
-        if(support && groupFor(support,current())) point.set(support.x,0,support.z);
+        if(support && !suggestedTarget)point=null;
       }
       aim(point && point.z>=-.35 && point.z<=displayDepth+1 ? point : null);
     }
   }
   tickAuto(time);
+  updateGesture(time);
   camera.updateMatrixWorld();
   updateSpeech();
   renderer.render(scene,camera);

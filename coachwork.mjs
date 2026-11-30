@@ -320,12 +320,12 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces) {
       patch(g,wheelDark,start,last,endLight,low);
       tube(g,[start,last],chrome,.009);
     }
-    const rearTip=face(false,s*.95,style.tail==='blade'?.98:.92,.009);
-    const rearLower=face(false,s*.958,style.tail==='blade'?.32:.68,.009);
-    const rearD=L-(style.tail==='blade'?.18:style.tail==='truck'?.24:.42);
-    const sideTop=sideAt(rearD,.944,s,.010),sideLow=sideAt(rearD+.058,.81,s,.010);
-    patch(g,red,rearTip,sideTop,sideLow,rearLower);
-    tube(g,[rearTip,sideTop],red,.013);
+    const lampLength=style.tail==='blade'?.13:style.tail==='truck'?.22:.38;
+    grid(g,red,16,4,(u,t)=>{
+      const d=L-lampLength*u;
+      const low=style.tail==='blade'?.35+.35*u:.68+.17*u;
+      return sideAt(d,mix(low,.946-.025*u,t),s,.008);
+    });
   }
   function across(base,cap,u,t) {
     const s=2*u-1, d=mix(base,cap,t)*L;
@@ -362,8 +362,8 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces) {
     grid(g,plastic,2,4,bed);
     for(let i=1;i<12;i++)tube(g,[bed(i/12,.02),bed(i/12,.98)],plastic,.014);
     for(const s of [-1,1]){
-      grid(g,plastic,18,1,(u,t)=>vec(s*W*.89,mix(floor,waist(mix(front,L,u)),t),-mix(front,L,u)));
-      grid(g,plastic,18,2,(u,t)=>vec(s*mix(W*.89,topWidth(mix(front,L,u)),t),waist(mix(front,L,u))-.012,-mix(front,L,u)));
+      grid(g,plastic,18,1,(u,t)=>{const d=mix(front,L,u);return vec(s*W*.89,mix(floor,waist(d),t),zAt(d,.95));});
+      grid(g,plastic,18,2,(u,t)=>{const d=mix(front,L,u);return vec(s*mix(W*.89,topWidth(d),t),waist(d)-.012,zAt(d,mix(.95,1,t)));});
     }
     for(const d of [front,L-.075])grid(g,plastic,18,3,(u,t)=>{
       const x=2*u-1;return vec(x*W*.88,mix(floor,waist(d)-.023,t),zAt(d,x));
