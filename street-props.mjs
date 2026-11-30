@@ -50,17 +50,14 @@ function wheelieBin(){
   }
   return group;
 }
-export function makeDepartureProps(route,curbZ){
-  const items=[];
-  for(let time=0;time<route.completeAt&&items.length<2;time+=.02){
-    const car=route.at(time),last=items.at(-1);
-    if(car.z<curbZ+.03||car.z>curbZ+.65||(last&&time<last.time+.13))continue;
-    const group=last?wheelieBin():warningSign();
-    const x=car.x,z=curbZ+.21;
-    group.position.set(x,0,z);
-    items.push({kind:last?'bin':'sign',group,x,z,time,struck:false});
-  }
-  return items;
+export function makeDepartureProps(curbZ,sidewalkY){
+  return [
+    {kind:'sign',group:warningSign(),x:4.25,z:curbZ+.27,radius:.23},
+    {kind:'bin',group:wheelieBin(),x:5.95,z:curbZ+.31,radius:.24},
+  ].map(prop=>{
+    prop.group.position.set(prop.x,sidewalkY,prop.z);
+    return {...prop,y:sidewalkY};
+  });
 }
 function animal(kind,variant){
   const cat=kind==='cat';

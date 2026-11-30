@@ -34,7 +34,7 @@ const reactionNoise={
 };
 
 export function makeGameAudio(soundButton){
-  let audio,master,music,effects,score,whiteNoise,phoneBus,motor;
+  let audio,master,music,effects,score,whiteNoise,phoneBus,motor,scrub;
   let nextImpact=0,phoneDucksUntil=0,scene='menu',urgency=0,muted=false;
   try{muted=localStorage.getItem('blind-zone-sound')==='off';}catch{}
 
@@ -134,14 +134,17 @@ export function makeGameAudio(soundButton){
     voice.start(time);voice.stop(time+duration+.008);
     voice.onended=()=>{voice.disconnect();color?.disconnect();shape.disconnect();};
   }
-  function noise(bus,time,duration,pitch,level,{end=pitch,q=1.2,attack,tail=0}={}){
+  function noiseBuffer(){
     if(!whiteNoise){
       whiteNoise=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
       const samples=whiteNoise.getChannelData(0);
       for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
     }
+    return whiteNoise;
+  }
+  function noise(bus,time,duration,pitch,level,{end=pitch,q=1.2,attack,tail=0}={}){
     const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),shape=envelope(bus,time,duration,level,attack);
-    source.buffer=whiteNoise;
+    source.buffer=noiseBuffer();
     filter.type='bandpass';
     filter.Q.value=q;
     filter.frequency.setValueAtTime(pitch,time);
@@ -214,6 +217,11 @@ export function makeGameAudio(soundButton){
     const now=audio.currentTime,start=Math.max(now,nextImpact);
     if(start-now>.13)return;
     nextImpact=start+.039;
+    if(kind==='curb'){
+      tone(effects,start,.17,107,.24,{wave:'triangle',end:51});
+      noise(effects,start+.012,.13,425,.16,{end:260});
+      return;
+    }
     if(inflatable||kind==='ball'){
       tone(effects,start,.18,inflatable?171:143,.23,{wave:inflatable?'triangle':'sine',end:62});
       tone(effects,start+.10,.088,203,.056,{end:114});
@@ -228,12 +236,23 @@ export function makeGameAudio(soundButton){
       noise(effects,start+.13,.17,pitch*.83,.22,{end:pitch*.45});
     }
   }
-  function squeal(){
+  function tyreScrub(slip,speed){
     if(!audible())return;
     const time=audio.currentTime;
-    noise(effects,time,.73,2870,.25,{end:1280,q:.78,attack:.11});
-    tone(effects,time,.64,1280,.22,{wave:'sawtooth',end:611,filter:1460,q:2,attack:.12});
-    tone(effects,time+.11,.59,1127,.10,{wave:'triangle',end:844,attack:.075});
+    if(!scrub){
+      if(slip<.04)return;
+      const gain=connectGain(effects,0),filter=audio.createBiquadFilter();
+      filter.type='bandpass';filter.Q.value=1.35;
+      const grit=audio.createBufferSource(),squeak=audio.createOscillator();
+      grit.buffer=noiseBuffer();grit.loop=true;
+      squeak.type='triangle';squeak.frequency.value=680;
+      grit.connect(filter);filter.connect(gain);squeak.connect(gain);
+      grit.start();squeak.start();
+      scrub={gain,filter,grit,squeak};
+    }
+    scrub.gain.gain.setTargetAtTime(.14*slip*Math.min(1,speed/4),time,.055);
+    scrub.filter.frequency.setTargetAtTime(1010+speed*116,time,.075);
+    scrub.squeak.frequency.setTargetAtTime(440+speed*47+135*slip,time,.075);
   }
   function engine(speed,load,level,heavy){
     if(!audible())return;
@@ -261,6 +280,13 @@ export function makeGameAudio(soundButton){
     motor.gain.gain.setTargetAtTime(level*(.086+load*.10),time,.068);
   }
   function stopEngine(){
+    if(scrub){
+      const {gain,filter,grit,squeak}=scrub,time=audio.currentTime;
+      scrub=null;
+      gain.gain.setTargetAtTime(0,time,.047);
+      grit.stop(time+.20);squeak.stop(time+.20);
+      grit.onended=()=>{grit.disconnect();squeak.disconnect();filter.disconnect();gain.disconnect();};
+    }
     if(!motor)return;
     const {gain,filter,voices}=motor,time=audio.currentTime;
     motor=null;
@@ -270,7 +296,7 @@ export function makeGameAudio(soundButton){
   }
 
   return {
-    cue,phone,stopPhone,reaction,impact,squeal,engine,stopEngine,
+    cue,phone,stopPhone,reaction,impact,tyreScrub,engine,stopEngine,
     setScene(value){
       if(value===scene)return;
       scene=value;score?.setScene(value);syncOutput();

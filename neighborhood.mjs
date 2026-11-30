@@ -3,7 +3,7 @@ import * as T from 'three';
 const nearSidewalk=3.46,farSidewalk=11.55,sidewalkWidth=1.24;
 export const road={
   x:20,z:7.36,length:190,width:7.25,y:-.020,
-  nearEdge:nearSidewalk+sidewalkWidth/2,farEdge:farSidewalk-sidewalkWidth/2
+  nearEdge:nearSidewalk+sidewalkWidth/2,farEdge:farSidewalk-sidewalkWidth/2,sidewalkY:.058
 };
 
 // This fictional Calgary-area suburb puts everyday places to play right next
@@ -110,7 +110,7 @@ export function makeNeighborhood() {
   paving(0x849d67,18,0,200,126,-.032);
   paving(0x676e72,road.x,road.z,road.length,road.width,road.y);
   paving(0xbfc1b8,road.x,nearSidewalk,road.length,sidewalkWidth,-.016);
-  paving(0xbfc1b8,road.x,farSidewalk,road.length,sidewalkWidth,-.016);
+  paving(0xbfc1b8,road.x,farSidewalk,road.length,sidewalkWidth,road.sidewalkY);
   paving(0xb2b4aa,0,-3.06,5.03,13.72,-.014);
   // Driveway and sidewalk stay below the flat placement plane.
   for(const z of [-8.32,-6.02,-3.72,-1.42,.88,3.14]) {
@@ -119,7 +119,7 @@ export function makeNeighborhood() {
   box(0x92978e,0,-.011,-3.04,.015,.006,13.64);
   for(let x=-68;x<=111;x+=1.53) {
     box(0xa5a89e,x,-.014,3.46,.012,.004,1.20);
-    box(0xa5a89e,x,-.014,11.55,.012,.004,1.20);
+    box(0xa5a89e,x,road.sidewalkY+.002,farSidewalk,.012,.004,1.20);
   }
   // Homes face their respective sidewalks. The demo starts in front of the garage at x=0.
   house(-1.04,-12.94,0xa39d88,0x4f5658,false,true);

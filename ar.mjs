@@ -13,7 +13,7 @@ import {makeGameAudio} from './game-audio.mjs';
 import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {floorGrip,heldGrip,playStep,reachBudget,twoHands} from './play-choreography.mjs';
 import {makeDepartureProps,makeStreetProps} from './street-props.mjs';
-import {createDeparture} from './departure.mjs';
+import {createDeparture,firstDepartureContact,wheelPosition} from './departure.mjs';
 import {directions,directionAt,distanceBetween,nearbyTargets,puzzles,phoneCall,reactionFailure,reactionProps,reactionSuccess,traceReaction} from './visibility-puzzle.mjs';
 import {createChainVisuals,beanstalkHeight} from './chain-visuals.mjs';
 import {createPuzzleActivity} from './puzzle-activity.mjs';
@@ -70,6 +70,8 @@ let obstacles=[];
 const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const carry=new T.Group();
 const neighborhood=makeNeighborhood();
+const curbsideProps=makeDepartureProps(road.farEdge,road.sidewalkY);
+neighborhood.add(...curbsideProps.map(({group})=>group));
 const yardDressing=makeYardDressing();
 const puzzleYard=makePuzzleYard();
 neighborhood.add(yardDressing.group,puzzleYard.group);
@@ -2873,12 +2875,13 @@ function updateIdle(time){
     const agitation=onCall?puzzle.urgency??0:0;
     driverPhone.visible=Boolean(onCall);
     driverPhone.rotation.z=still?0:.12+Math.sin(t*(4+agitation*2))*.014*agitation;
-    driverHead.rotation.y=onCall?-.16:still?0:.070*Math.sin(t*1.29);
+    const steering=ending?.phase==='drive'?(ending.car?.steer??0):0;
+    driverHead.rotation.y=onCall?-.16:still?0:.36*steering+.055*Math.sin(t*1.29);
     driverHead.rotation.x=onCall?.24+(still?0:.06*Math.sin(t*(2+agitation))):
-      still?0:.038*Math.sin(t*1.53)+(ending?.phase==='launch'?.018:0);
+      still?0:.038*Math.sin(t*1.53)+.10*(ending?.car?.brake??0);
     for(const eyes of driverEyes)eyes.scale.y=still?1:blinkAt(t+.27,4.6);
   }
-  for(const prop of obstacles)prop.animate?.(t,still,ending?.phase==='drive'||ending?.phase==='launch');
+  for(const prop of obstacles)prop.animate?.(t,still,ending?.phase==='drive');
 }
 function finish(exhausted=false) {
   if((!parked.length && !exhausted) || tally) return;
@@ -2999,18 +3002,18 @@ neighborhood.add(departureMarks);
 const tyreMarkMaterial=new T.MeshBasicMaterial({color:0x212629,vertexColors:true,
   transparent:true,opacity:.85,depthWrite:false,side:T.DoubleSide});
 
-// Sample the rear tyres along the route and reveal their tracks as the car
+// Sample the scrubbing front tyres along the route and reveal their tracks as the car
 // moves. Clip each strip to the exposed asphalt between the sidewalks.
 function makeTyreMarks(route){
-  const wheels=coachwork.userData.wheels.filter(wheel=>!wheel.front);
+  const wheels=coachwork.userData.wheels.filter(wheel=>wheel.front);
   const step=.035,positions=[],colors=[],counts=[0];
   const left=road.x-road.length/2,right=road.x+road.length/2;
   function tread(car,wheel){
     const {x,z}=wheel.steering.position;
-    const cos=Math.cos(car.yaw),sin=Math.sin(car.yaw);
+    const centre=wheelPosition(car,x,z),yaw=car.yaw+car.steer;
     return [-.25,0,.25].map(offset=>{
-      const side=x+wheel.radius*offset;
-      return {x:car.x+side*cos+z*sin,z:car.z-side*sin+z*cos,alpha:offset===0?car.skid:0};
+      const treadOffset=wheel.radius*offset;
+      return {x:centre.x+treadOffset*Math.cos(yaw),z:centre.z-treadOffset*Math.sin(yaw),alpha:offset===0?car.skid:0};
     });
   }
   let previous=route.at(0);
@@ -3059,15 +3062,17 @@ function clearEnding(){
   for(const {piece} of ending.paths)piece.group.visible=true;
   inflatables.clear();
   clear(departureMarks);
-  for(const {group} of ending.roadside){clear(group);root.remove(group);}
+  for(const {group,x,y,z} of ending.roadside){group.position.set(x,y,z);group.rotation.set(0,0,0);}
   for(const vehicle of [model,driverAvatar]){
     vehicle.position.set(0,0,0);
-    vehicle.rotation.y=0;
+    vehicle.rotation.set(0,0,0);
   }
   for(const wheel of coachwork.userData.wheels){
+    wheel.steering.position.y=wheel.radius;
     wheel.steering.rotation.y=0;
     wheel.roll.rotation.x=0;
   }
+  coachwork.userData.brakeLamps.emissiveIntensity=0;
   for(const obstacle of obstacles){
     obstacle.group.visible=true;
     obstacle.group.position.set(obstacle.x,0,obstacle.z);
@@ -3081,16 +3086,15 @@ function startEnding(){
   if(mode!=='3d'||!tally)return;
   clearEnding();
   endGesture();
-  const paths=visiblePlaced.length?[]:parked.map(piece=>({
-    piece,contact:piece.z+pieceEnvelope(piece,piece.turn).near
-  }));
-  const lastContact=Math.max(0,...paths.map(path=>path.contact));
-  const route=createDeparture({approach:Math.max(4.85,lastContact+.39),wheelbase:inch(profile.wheelbase),
-    rearAxle:inch(profile.frontAxle+profile.wheelbase),laneZ:(road.z+road.farEdge)/2,curbZ:road.farEdge});
+  const paths=visiblePlaced.length?[]:parked.map(piece=>({piece}));
+  const width=inch(profile.width),wheelbase=inch(profile.wheelbase);
+  const route=paths.length?createDeparture({wheelbase,frontAxle:inch(profile.frontAxle),halfWidth:width/2,
+    track:Math.abs(coachwork.userData.wheels[0].steering.position.x),nearEdge:road.nearEdge,
+    laneZ:(road.z+road.farEdge)/2,curbZ:road.farEdge,roadY:road.y,sidewalkY:road.sidewalkY}):null;
   const marks=paths.length?makeTyreMarks(route):null;
-  const roadside=paths.length?makeDepartureProps(route,road.farEdge):[];
-  if(roadside.length)root.add(...roadside.map(item=>item.group));
-  ending={paths,route,marks,roadside,x:0,z:0,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
+  const roadside=route?curbsideProps.map(prop=>({...prop,
+    impact:firstDepartureContact(route,prop,{width,length:Math.max(inch(profile.length),sizes.length+.85)}),struck:false})):[];
+  ending={paths,route,wheelbase,marks,roadside,lastPhysics:0,start:performance.now(),phase:'count',reduced:reducedMotion.matches};
   driver=false;
   driverLookYaw=driverLookPitch=0;
   setView();
@@ -3145,7 +3149,6 @@ function moveLooseProps(car,t,still){
   const sin=Math.sin(car.yaw),cos=Math.cos(car.yaw),bodyWidth=inch(profile.width)*.5;
   for(const obstacle of ending.loose){
     const object=obstacle.group,air=obstacle.inflatable;
-    const impactGain=air?1.3:1;
     const ext=obstacle.bounds[0];
     if(!obstacle.kick){
       const dx=obstacle.x-car.x,dz=obstacle.z-car.z;
@@ -3157,11 +3160,12 @@ function moveLooseProps(car,t,still){
       const variation=.5+.5*Math.sin(obstacle.x*8.7+obstacle.z*3.3);
       const slide=air?3.65+variation*2.1:ext.h>.31?1.68:Math.max(1.6,3.0-ext.w-ext.d);
       const forward=air?1.05+variation*1.7:.78;
+      const impactGain=T.MathUtils.clamp(car.speed/6,.24,1.15)*(air?1.20:1);
       obstacle.kick={t,vx:(cos*sign*slide+sin*forward)*impactGain,
-        vz:(-sin*sign*slide+cos*forward)*impactGain,sign,variation};
+        vz:(-sin*sign*slide+cos*forward)*impactGain,sign,variation,impactGain};
       gameAudio.impact(obstacle.kind,air);
     }
-    const {t:start,vx,vz,sign,variation}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
+    const {t:start,vx,vz,sign,variation,impactGain}=obstacle.kick,age=still?3:Math.min(3,Math.max(0,t-start));
     const drag=1-Math.exp(-age*(air?1.68:1.75)),ball=obstacle.kind==='ball';
     const bounce=still?0:Math.abs(Math.sin(age*(air?5.8:10.6)))*Math.exp(-age*(air?1.58:3.8))*
       (air?.97+variation*.56:.26)*impactGain;
@@ -3210,54 +3214,57 @@ function tickEnding(time){
     return;
   }
   if(ending.phase==='glance'){
-    ending.phase='launch';
-    swapInflatables();
-    endingCaption('The driver is pulling away.','“If I catch the light, I can still make it.”');
-  }
-  const t=ending.reduced?ending.route.completeAt:(elapsed-3200)/1000;
-  if(ending.phase==='launch'&&t>.94){
     ending.phase='drive';
+    swapInflatables();
     driver=false;
     refresh();
     board.visible=false;
-    endingCaption('The driver pulled away.',ending.paths.length===1?
-      'One child was still out of sight.':ending.paths.length+' children were still out of sight.');
+    endingCaption('The driver pulls away.','“If I catch the light, I can still make it.”');
     setView();
   }
+  const t=ending.reduced?ending.route.completeAt:(elapsed-3200)/1000;
   const car=ending.route.at(t);
+  ending.car=car;
   if(!ending.reduced&&t<ending.route.completeAt){
-    const speed=(ending.route.at(t+.04).distance-car.distance)/.04;
-    const load=Math.max(car.skid,1-t*.86);
     const level=1-T.MathUtils.smoothstep(t,ending.route.completeAt-1,ending.route.completeAt);
-    gameAudio.engine(speed,load,level,profile.name===puzzles.at(-1).vehicle);
+    gameAudio.engine(car.speed,car.load,level,profile.name===puzzles.at(-1).vehicle);
+    gameAudio.tyreScrub(car.skid,car.speed);
   }
-  if(!ending.squealed&&(car.skid>.35||ending.reduced)){
-    gameAudio.squeal();
-    ending.squealed=true;
+  if(ending.route.curbAt!==null&&t>=ending.route.curbAt&&!ending.curbHit){
+    ending.curbHit=true;
+    gameAudio.impact('curb');
+    endingCaption('The turn runs wide.','The driver brakes as the front tyres climb the curb.',true);
   }
   for(const item of ending.roadside){
-    if(t<item.time)continue;
+    const hit=item.impact;
+    if(!hit||t<hit.time)continue;
     if(!item.struck){
       item.struck=true;
       gameAudio.impact(item.kind);
     }
-    const age=ending.reduced?2:t-item.time;
-    const roll=1-Math.exp(-age*3.8);
-    item.group.position.set(item.x+1.9*roll,.53*Math.abs(Math.sin(age*9))*Math.exp(-age*2.5),item.z+.47*roll);
-    item.group.rotation.set(.35*roll,1.8*roll,-2.05*roll);
+    const age=ending.reduced?2:t-hit.time;
+    const slide=(1-Math.exp(-age*4.6))*Math.min(item.kind==='sign'?.92:.59,hit.impactSpeed*.16);
+    const tip=T.MathUtils.smoothstep(age,0,item.kind==='sign'?.29:.40)*Math.PI/2;
+    const bounce=ending.reduced?0:Math.abs(Math.sin(age*13))*Math.exp(-age*7)*.13;
+    item.group.position.set(item.x+hit.normalX*slide,item.y+item.radius*Math.sin(tip)*.72+bounce,item.z+hit.normalZ*slide);
+    item.group.rotation.set(hit.normalZ*tip,.31*slide,-hit.normalX*tip,'YXZ');
   }
-  ending.x=car.x;ending.z=car.z;
   for(const vehicle of [model,driverAvatar]){
     vehicle.position.set(car.x,car.y,car.z);
-    vehicle.rotation.y=car.yaw;
+    vehicle.rotation.set(car.pitch,car.yaw,car.roll,'YXZ');
   }
-  for(const wheel of coachwork.userData.wheels){
-    wheel.steering.rotation.y=wheel.front?car.steer:0;
-    wheel.roll.rotation.x=(car.distance+(wheel.front?0:car.wheelspin))/wheel.radius;
+  coachwork.userData.brakeLamps.emissiveIntensity=car.brake*.95;
+  const turn=Math.tan(car.steer);
+  for(const [index,wheel] of coachwork.userData.wheels.entries()){
+    const {position}=wheel.steering;
+    position.y=wheel.radius;
+    const world=model.localToWorld(position.clone());
+    position.y+=T.MathUtils.clamp(ending.route.groundAt(world.z)+wheel.radius-world.y,-.14,.14);
+    wheel.steering.rotation.y=wheel.front?Math.atan2(ending.wheelbase*turn,ending.wheelbase-position.x*turn):0;
+    wheel.roll.rotation.x=car.wheelTravel[index]/wheel.radius;
   }
   const {geometry,step,counts}=ending.marks;
   geometry.setDrawRange(0,counts[Math.min(counts.length-1,Math.floor(t/step))]);
-  if(ending.phase==='launch')setView();
   for(let next=ending.lastPhysics+.08;next<t;next+=.08){
     moveLooseProps(ending.route.at(next),next,ending.reduced);
   }
@@ -3365,15 +3372,14 @@ function setView() {
     // The default aim is a slight glance down the road. Cap both axes of the
     // rectilinear view so a wide screen cannot stretch the cockpit excessively.
     // Drag-look swivels around exactly the point that defines the blind wedge.
-    const z=ending?.phase==='launch'?ending.z:0;
-    camera.position.copy(eye()).add(v(0,0,z));
+    camera.position.copy(eye());
     const pitch=driverPitch+driverLookPitch;
     camera.lookAt(camera.position.clone().add(v(-Math.sin(driverLookYaw)*Math.cos(pitch),
       Math.sin(pitch),Math.cos(driverLookYaw)*Math.cos(pitch))));
   } else if(ending?.phase==='drive'||(ending?.phase==='result'&&ending.paths.length)){
-    const aspect=Math.max(1,.89/camera.aspect);
-    camera.position.set(-5.6*aspect,5.0*aspect,road.farEdge+4.0*aspect);
-    camera.lookAt(8.4,.34,road.z-.60);
+    const overhead=7*Math.max(0,1.04/camera.aspect-1);
+    camera.position.set(0,6.8+overhead,road.farEdge+3.27);
+    camera.lookAt(4.2,.45,road.z-1.26);
   } else if(groupFocus){
     const {x,y,z,distance}=groupFocus;
     const d=distance*Math.max(1,.8/camera.aspect)*viewZoom;

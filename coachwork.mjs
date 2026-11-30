@@ -51,6 +51,8 @@ const wheelFace=surface(0xc0c6ca,.23,.78);
 const rotor=surface(0x767e82,.46,.57);
 const chrome=surface(0xd4d9dc,.17,.84);
 const red=surface(0xb32636,.18,.18);
+red.emissive.setHex(0xd71b0e);
+red.emissiveIntensity=0;
 const daylight=surface(0xe2f1f1,.20,.36);
 const amber=surface(0xbf7a32,.25,.22);
 const clearGlass=new T.MeshPhysicalMaterial({color:0x9ab6bc,roughness:.13,metalness:.13,
@@ -207,6 +209,7 @@ function batchOpaque(group) {
 export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHeight) {
   const g=new T.Group(),k=profiles[p.name],inch=.0254;
   g.userData.wheels=[];
+  g.userData.brakeLamps=red;
   const W=p.width*inch/2,L=Math.max(p.length*inch,sizes.length+.85);
   const H=Math.max(p.height*inch,sizes.hoodRear+.24),R=p.tireDiameter*inch/2;
   // Keep the roof and glass constructible even with very long custom hoods.
