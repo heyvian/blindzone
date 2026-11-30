@@ -1609,6 +1609,7 @@ let estimate=null;
 let puzzle=null;
 let packingPreset;
 const puzzleProgressKey='blind-zone-campaign';
+const nextCastLine=new Map();
 let unlockedPuzzle=0;
 try{unlockedPuzzle=Math.max(0,puzzles.findIndex(level=>level.vehicle===localStorage.getItem(puzzleProgressKey)));}catch{}
 const puzzleAim=new T.Mesh(new T.RingGeometry(.83,1,48).rotateX(-Math.PI/2),
@@ -1928,12 +1929,17 @@ function dismissPuzzleReview(){
 function showPuzzleCharacter(piece,line){
   const profile=namedCast[piece.character],caption=$('puzzleCharacter');
   caption.hidden=!profile;
-  if(profile){
-    const portrait=`./cast/${piece.character}.webp`;
-    if($('puzzlePortrait').getAttribute('src')!==portrait)$('puzzlePortrait').src=portrait;
-    $('puzzleCharacterName').textContent=`${piece.nickname} · ${profile.action}`;
-    $('puzzleCharacterLine').textContent=`“${line??profile.lines[Math.floor(piece.turn)%profile.lines.length]}”`;
+  if(!profile){puzzle.castCaption=null;return;}
+  // A new visit gets the next line. Rendering again keeps the current one.
+  if(line==null&&puzzle.castCaption?.piece!==piece){
+    const index=nextCastLine.get(piece.character)??0;
+    puzzle.castCaption={piece,line:profile.lines[index]};
+    nextCastLine.set(piece.character,(index+1)%profile.lines.length);
   }
+  const portrait=`./cast/${piece.character}.webp`;
+  if($('puzzlePortrait').getAttribute('src')!==portrait)$('puzzlePortrait').src=portrait;
+  $('puzzleCharacterName').textContent=`${piece.nickname} · ${profile.action}`;
+  $('puzzleCharacterLine').textContent=`“${line??puzzle.castCaption.line}”`;
 }
 function turnToward(piece,target){
   return (Math.atan2(target.x-piece.x,target.z-piece.z)/(Math.PI/2)+4)%4;
@@ -1987,7 +1993,7 @@ function updatePuzzleControls(){
   if(!result.hidden)result.textContent=puzzle.phase==='seen'?'The driver stopped':'The driver left';
   $('puzzleRetry').classList.toggle('primary',!result.hidden&&next===null);
   const piece=parked[puzzle.selected];
-  showPuzzleCharacter(piece);
+  showPuzzleCharacter(puzzle.phase==='seen'?parked[puzzle.goalIndex]:piece);
   const guide=$('puzzleGuide');
   guide.hidden=!editable&&!intro;
   guide.toggleAttribute('data-aiming',editable);
@@ -2062,7 +2068,7 @@ function clearPuzzleReaction(){
 function beginPuzzlePreview({from,to,kind}){
   clearPuzzleReaction();
   const source=parked[from];
-  if(kind==='lecture'&&source.character==='alix')showPuzzleCharacter(source,'Excuse me. It’s rude to interrupt someone who’s reading.');
+  if(kind==='lecture'&&source.character==='alix')showPuzzleCharacter(source,'Now I have to read the whole sentence again. That’s the third time.');
   if(['ball','blocks','ears','plane','truck','watering'].includes(kind)){
     puzzle.movingToy=source.group.userData.motion.toy;
     if(puzzle.movingToy)puzzle.movingToy.visible=false;
