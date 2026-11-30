@@ -8,6 +8,7 @@ export const propSizes={
   ball:[.22,.22,.22],truck:[.19,.145,.27],doll:[.15,.08,.23],
   book:[.23,.055,.18],chalk:[.16,.038,.15],blocks:[.24,.13,.19],
   seedlings:[.27,.24,.20],tablet:[.24,.055,.18],clipboard:[.24,.06,.19],
+  'watering-can':[.18,.18,.29],'desk-bell':[.17,.095,.17],
   story:[0,0,0],
   'house-blocks':[.25,.26,.18],'house-block':[.09,.09,.09],'house-roof':[.23,.11,.15],
   dinosaur:[.145,.16,.25],balloon:[.13,.22,.13],boat:[.15,.13,.22],pinecone:[.105,.105,.12],
@@ -223,6 +224,20 @@ export function makeProp(kind,paint=coral,scale=1) {
       break;
     }
     case 'story':
+      break;
+    case 'watering-can': {
+      cylinder(paint,0,.062,-.032,.079,.119,.079);
+      cylinder(0x44676a,0,.123,-.030,.042,.007,.042);
+      mesh(ring,paint,0,.119,-.074,.058,.085,.071);
+      rod(paint,[0,.050,.026],[0,.114,.137],.018);
+      round(gold,0,.123,.148,.029,.025,.018);
+      for(const x of [-.012,0,.012])round(0x607477,x,.123,.163,.004,.005,.003);
+      break;
+    }
+    case 'desk-bell':
+      cylinder(charcoal,0,.016,0,.078,.029,.078);
+      round(gold,0,.035,0,.065,.044,.065);
+      cylinder(cream,0,.080,0,.010,.028,.010);
       break;
     case 'house-blocks': {
       for(const [i,y] of [[0,.025],[1,.077],[2,.129]]){

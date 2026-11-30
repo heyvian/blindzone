@@ -4,14 +4,16 @@ export const heldGrip={
   pinwheel:[0,.054,0],binoculars:[0,.029,-.004],bubbles:[0,.049,0],
   plane:[0,.036,-.043],blaster:[0,.050,-.024],doll:[0,.038,-.022],book:[0,.013,-.064],
   seedlings:[.075,.060,.023],tablet:[.077,.015,-.048],clipboard:[.079,.012,-.052],
-  'house-blocks':[.089,.047,-.067],story:[0,0,0]
+  'house-blocks':[.089,.047,-.067],'watering-can':[0,.144,-.105],
+  'desk-bell':[0,.094,0],story:[0,0,0]
 };
 export const floorGrip={
   ball:[0,.148,-.061],truck:[0,.108,-.042],boat:[0,.058,-.073],
   dinosaur:[0,.112,-.019],pinecone:[0,.079,0],book:[.078,.041,.011],
   blocks:[-.067,.121,.013],chalk:[0,.034,0],
   seedlings:[.076,.072,.026],tablet:[.042,.050,.003],clipboard:[.023,.049,-.011],
-  'house-blocks':[.089,.045,-.082],story:[0,.070,.021]
+  'house-blocks':[.089,.045,-.082],'watering-can':[0,.144,-.105],
+  'desk-bell':[0,.094,0],story:[0,.070,.021]
 };
 export const twoHands=(pose,prop)=>pose===1&&(prop==='ball'||prop==='truck')||
   prop==='binoculars'||prop==='story'||pose===4&&prop==='book';
@@ -78,6 +80,10 @@ export function playStep(prop,pose,time,aimYaw=0,aimPitch=0){
     case 'clipboard': {
       const t=time%3.57,draw=hold(t,.35,1.15,1.50,2.10),lift=hold(t,1.46,1.85,2.16,2.61);
       return detailStep(-.042*draw,.021*lift,.019*draw,0,-.24*draw);
+    }
+    case 'desk-bell': {
+      const tap=hold(time%3.4,.85,1.03,1.15,1.34);
+      return step(0,-.026*tap,0);
     }
     case 'story': {
       const t=time%3.82,beat=hold(t,.25,1.03,1.28,1.90),turn=hold(t,1.76,2.34,2.57,3.29);
