@@ -15,7 +15,7 @@ export const propSizes={
   pinwheel:[.13,.19,.085],plane:[.20,.09,.15],bubbles:[.079,.14,.08],
   catapult:[.25,.16,.37],cat:[.20,.29,.50],
   binoculars:[.14,.071,.096],bucket:[.24,.24,.24],blaster:[.085,.15,.29],
-  scooter:[.30,.61,.66],trike:[.44,.56,.68],bike:[.40,.77,.95],
+  scooter:[.30,.61,.66],trike:[.44,.56,.68],bike:[.40,.77,.95],skateboard:[.18,.08,.50],
   pool:[1.26,.22,1.26],wagon:[.41,.27,.66],hoop:[.65,.035,.65]
 };
 
@@ -33,10 +33,19 @@ const tapered=new T.CylinderGeometry(1,.76,1,22);
 const ring=new T.TorusGeometry(1,.095,8,36);
 const disc=new T.CircleGeometry(1,24);
 const triangle=new T.CylinderGeometry(1,1,1,3);
+const crinkle=new T.IcosahedronGeometry(1,0);
+const rampProfile=new T.Shape();
+rampProfile.moveTo(0,0);
+rampProfile.quadraticCurveTo(.62,0,.75,.54);
+rampProfile.lineTo(.90,.54);
+rampProfile.lineTo(.90,0);
+rampProfile.closePath();
+const ramp=new T.ExtrudeGeometry(rampProfile,{depth:.90,bevelEnabled:false,curveSegments:9});
+ramp.translate(-.45,0,-.45);
 const bubbleGlass=new T.MeshStandardMaterial({color:0xd7f7eb,transparent:true,opacity:.41,roughness:.25,
   depthWrite:false,metalness:.12});
 const droplets=new T.MeshStandardMaterial({color:0x91dce5,transparent:true,opacity:.89,roughness:.27,depthWrite:false});
-for(const geometry of [box,ball,tube,tapered,ring,disc,triangle])geometry.userData.reusable=true;
+for(const geometry of [box,ball,tube,tapered,ring,disc,triangle,crinkle,ramp])geometry.userData.reusable=true;
 
 export function waterDrops(points) {
   const group=new T.Group();
@@ -440,6 +449,79 @@ export function makeProp(kind,paint=coral,scale=1) {
     case 'hoop':
       mesh(ring,paint,0,.017,0,.305,.305,.19).rotateX(-Math.PI/2);
       break;
+    case 'paper-stack':
+      for(let i=0;i<6;i++)block(i%2?0xfffcf0:0xe1e5f3,0,.007*i+.005,0,.172,.009,.24).rotateY(.04*Math.sin(i*2));
+      break;
+    case 'paper-crumple':
+      mesh(crinkle,0xfff7e5,0,.048,0,.066,.056,.061).rotation.set(.31,.52,.28);
+      break;
+    case 'water-balloon':
+      round(paint,0,.058,0,.068,.052,.078);
+      round(paint,-.068,.030,.016,.021,.014,.020);
+      break;
+    case 'balloon-bucket':
+      mesh(tapered,paint,0,.094,0,.119,.188,.119);
+      mesh(ring,cream,0,.186,0,.119,.061,.061).rotateX(-Math.PI/2);
+      for(let i=0;i<7;i++)round([coral,gold,mint,blue][i%4],Math.cos(i*2.4)*.069,.17+(i%3)*.027,Math.sin(i*2.4)*.069,.043,.044,.047);
+      break;
+    case 'towel':
+      block(paint,0,.011,0,.39,.021,.61);
+      for(const z of [-.22,-.185,.185,.22])block(cream,0,.023,z,.348,.007,.018);
+      break;
+    case 'fort-block':
+      block(paint,0,.135,0,.44,.27,.27);
+      for(const x of [-.112,.112])cylinder(cream,x,.282,0,.062,.029,.060);
+      break;
+    case 'quill':
+      rod(cream,[0,.016,-.15],[0,.035,.185],.007);
+      for(const side of [-1,1])for(let i=0;i<5;i++){
+        const barb=round(paint,side*.029,.035,i*.04-.011,.036,.011,.074);
+        barb.rotateY(-side*.39);
+      }
+      break;
+    case 'cow':
+      round(0xfff4db,0,.63,-.04,.33,.32,.59);
+      for(const [x,y,z,w,h,d] of [[-.269,.73,-.14,.093,.174,.24],[.18,.85,.08,.17,.11,.21],[.26,.62,-.23,.115,.19,.15]])
+        round(charcoal,x,y,z,w,h,d);
+      for(const x of [-.190,.190])for(const z of [-.34,.25]){
+        block(0xfff4db,x,.265,z,.137,.49,.133);
+        block(charcoal,x,.057,z,.142,.115,.148);
+      }
+      round(0xfff4db,0,.72,.56,.205,.22,.21);
+      round(0xe3a394,0,.596,.737,.185,.106,.107);
+      for(const side of [-1,1]){
+        round(charcoal,side*.116,.746,.734,.028,.031,.021);
+        round(charcoal,side*.249,.872,.505,.105,.048,.066).rotateZ(side*.27);
+        round(0x8a5254,side*.064,.62,.827,.021,.014,.010);
+      }
+      rod(0xfff4db,[0,.76,-.553],[-.17,.41,-.68],.026);
+      round(charcoal,-.17,.407,-.688,.050,.059,.043);
+      break;
+    case 'giant-footprint':
+      ink(0x6c694a,0,.010,0,.23,.52).rotateZ(-.22);
+      for(let i=0;i<5;i++)ink(0x6c694a,(i-2)*.114,.010,.45-.024*i,.081-.007*i,.14-.012*i);
+      break;
+    case 'skateboard':
+      block(paint,0,.059,0,.146,.031,.46);
+      block(charcoal,0,.078,0,.129,.007,.410);
+      for(const z of [-.164,.168]){
+        rod(charcoal,[-.078,.033,z],[.078,.033,z],.009);
+        for(const x of [-.072,.072])wheel(x,.031,z,.029,.022);
+      }
+      break;
+    case 'quarter-pipe':
+      mesh(ramp,0xcf9b62,0,0,0,1,1,1);
+      rod(blue,[.30,.552,-.48],[.30,.552,.48],.017);
+      for(const z of [-.455,.455])block(paint,.26,.174,z,.24,.075,.013);
+      break;
+    case 'hopscotch': {
+      for(let i=0;i<5;i++){
+        const z=i*.29-.58;
+        for(const x of i%2?[-.14,.14]:[0])stroke([coral,cream,mint][i%3],
+          [[x-.132,z-.13],[x+.132,z-.13],[x+.132,z+.13],[x-.132,z+.13],[x-.132,z-.13]],.006,.012);
+      }
+      break;
+    }
   }
   return group;
 }

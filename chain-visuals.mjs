@@ -122,6 +122,7 @@ export function createChainVisuals(root){
     oval(fish,eyeDark,.146,.061,side*.105,.024,.035,.010);
   }
   const truck=makeProp('truck',0xf5aa55,1.54);
+  const skate=makeProp('skateboard',0x9f82df,1.33);
   const can=makeProp('watering-can',0x58aea4,1.05);
   const watering=new T.Group();
   const pour=waterDrops(Array.from({length:27},(_,i)=>[0,0,0,.013+i%3*.008,1.6]));
@@ -188,7 +189,7 @@ export function createChainVisuals(root){
   const balloonCatch=makeProp('balloon',0xf35882,1.55);
   const dinoCatch=makeProp('dinosaur',0x83bd55,1.76);
   const vehiclePayoffs=createVehiclePayoffs(root);
-  const visuals={water,ball,blocks,ears,pinwheel,lecture,plane,dino,truck,watering,fish,tablet,story,bell,clipboard,
+  const visuals={water,ball,blocks,ears,pinwheel,lecture,plane,dino,truck,skate,watering,fish,tablet,story,bell,clipboard,
     beanstalk,placard,bookCatch,balloonCatch,dinoCatch,...vehiclePayoffs.visuals};
   for(const [kind,object] of Object.entries(visuals)){
     object.name='chain-'+kind;
@@ -423,6 +424,12 @@ export function createChainVisuals(root){
         send(truck,drive*(foam?.27:1),jump,0,new T.Vector3(prop.x,0,prop.z),new T.Vector3(end.x,0,end.z));
         truck.rotation.set(-.67*Math.sin(drive*Math.PI*2),yaw,.12*sinBeat(progress,moving),'YXZ');
         truck.scale.set(1.54,foam?.39:1.54,1.54);
+        break;
+      }
+      case 'skate': {
+        const roll=moving?smoothstep(progress,0,.90):1;
+        send(skate,roll,.018*Math.sin(roll*Math.PI),0,new T.Vector3(prop.x,0,prop.z),new T.Vector3(end.x,0,end.z));
+        skate.rotation.set(.07*Math.sin(roll*5),yaw,.13*Math.sin(roll*6)*Math.sin(roll*Math.PI));
         break;
       }
       case 'watering': {

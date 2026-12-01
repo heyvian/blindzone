@@ -54,6 +54,8 @@ export function playStep(prop,pose,time,aimYaw=0,aimPitch=0){
       const t=time%2.75,push=hold(t,.28,.98,1.32,2.40);
       return step(0,0,push*(prop==='truck'?.113:.098),0,prop==='boat'?push*.17:0);
     }
+    case 'skateboard':
+      return step(0,0,.064*hold(time%2.1,.13,.64,.87,1.66));
     case 'chalk': {
       const t=time%2.5;
       const sweep=hold(t,.22,1.02,1.16,1.94);

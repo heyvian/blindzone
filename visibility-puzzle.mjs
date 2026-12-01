@@ -6,14 +6,15 @@ export function directionAt(turn){
 export const reactionProps={
   tablet:'tablet',story:'story',lecture:'book',truck:'truck',watering:'watering-can',water:'blaster',
   clipboard:'clipboard',ball:'ball',blocks:'blocks',ears:'balloon',pinwheel:'pinwheel',
-  plane:'plane',dino:'dinosaur',fish:'bucket',bell:'desk-bell'
+  plane:'plane',dino:'dinosaur',fish:'bucket',bell:'desk-bell',skate:'skateboard'
 };
 const signals={
   tablet:'a cartoon siren',story:'a booming shout',lecture:'loose pages',truck:'a rolling toy truck',
   watering:'a pour from the watering can',water:'a splash',clipboard:'a flying rescue plan',
   ball:'a rubber ball',blocks:'a tumbling block',ears:'a squealing balloon',pinwheel:'a gust from the pinwheel',
   plane:'a paper plane',dino:'a dinosaur roar',fish:'a giant flapping fish',bell:'a loud bell ring',
-  beachball:'a soft beach ball',foamPage:'a foam page',foamPlane:'a foam plane',foamTruck:'a foam truck',squeak:'a tiny squeak'
+  beachball:'a soft beach ball',foamPage:'a foam page',foamPlane:'a foam plane',foamTruck:'a foam truck',squeak:'a tiny squeak',
+  skate:'a rolling skateboard'
 };
 
 export function distanceBetween(source,target){
@@ -178,9 +179,9 @@ export const puzzles=[
       response:'lets go when the paper plane lands in their lap. The cat bolts onto the hood and stares down the driver.',goal:'get the cat to jump onto the hood',
       driver:'Why is there a cat on my hood? Why do I feel like I owe it money?'}
   ],decoys:[
-    {name:'Bea',kind:'ball',accepts:'water',output:'beachball',type:0,x:.46,z:.78,turn:2,
-      cue:'has a slick beach ball that a splash could loosen.',
-      response:'loses a soft beach ball. It bounces away without touching the screen.'},
+    {name:'Bea',kind:'skate',accepts:'water',type:0,x:.46,z:.78,turn:2,
+      cue:'has a little skateboard propped on a slippery chalk block.',
+      response:'watches the splash loosen the skateboard. It rolls off like it has somewhere to be.'},
     {name:'Milo',kind:'plane',accepts:'ears',output:'foamPlane',type:0,x:-.36,z:4.49,turn:2,
       cue:'has a foam plane light enough to lift in a gust.',
       response:'gets the foam plane up for about an inch. It folds over and lands on its nose.'}
@@ -258,6 +259,9 @@ export function reactionSuccess(target){
 }
 export function reactionHint(source){
   return `Who nearby could react to ${source.nickname} sending ${signals[signal(source)]}?`;
+}
+export function reactionDeadEnd(source){
+  return `${source.nickname} can send ${signals[signal(source)]}, but none of the kids nearby are set up to react.`;
 }
 
 // The first actor is the starter. Each handoff needs a nearby recipient and

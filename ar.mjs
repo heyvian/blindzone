@@ -14,7 +14,7 @@ import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {floorGrip,heldGrip,playStep,reachBudget,twoHands} from './play-choreography.mjs';
 import {makeDepartureProps,makeStreetProps} from './street-props.mjs';
 import {createDeparture,firstDepartureContact,wheelPosition} from './departure.mjs';
-import {directions,directionAt,distanceBetween,nearbyTargets,puzzles,phoneCall,reactionFailure,reactionHint,reactionProps,reactionSuccess,traceReaction} from './visibility-puzzle.mjs';
+import {directions,directionAt,distanceBetween,nearbyTargets,puzzles,phoneCall,reactionDeadEnd,reactionFailure,reactionHint,reactionProps,reactionSuccess,traceReaction} from './visibility-puzzle.mjs';
 import {createChainVisuals,beanstalkHeight} from './chain-visuals.mjs';
 import {vehiclePayoffDuration,vehiclePayoffRoute} from './puzzle-payoffs.mjs';
 import {createPuzzleActivity} from './puzzle-activity.mjs';
@@ -77,6 +77,7 @@ const curbsideProps=makeDepartureProps(road.farEdge,road.sidewalkY);
 neighborhood.add(...curbsideProps.map(({group})=>group));
 const yardDressing=makeYardDressing();
 const puzzleYard=makePuzzleYard();
+// The yard dresses the scene. Its bonus HUD stays hidden during the campaign.
 neighborhood.add(yardDressing.group,puzzleYard.group);
 const placementEffects=makePlacementEffects(root);
 const gameAudio=makeGameAudio($('sound'));
@@ -1816,7 +1817,7 @@ function startPuzzle(index){
   gameAudio.stopPhone();
   gameAudio.setUrgency(0);
   clearPuzzleReaction();
-  puzzleYard.reset({compact:index<4});
+  puzzleYard.reset({level:index,seed:puzzles[index].seed});
   if(puzzle)puzzleActivity.clear();
   const level=puzzles[index];
   const previousTrail=puzzle?.index===index?puzzle.trail:[];
@@ -1919,16 +1920,16 @@ function updatePuzzleYardProgress(){
   $('puzzleYardProgress').textContent=`Yard toys ${count}/${puzzle.toyCount}`+hint;
   $('puzzleYardStar').hidden=!full;
 }
-function discoverPuzzleToys(indices,inputProp){
+function discoverPuzzleToys(indices){
   // Backtracking can undo an aim, while the yard keeps the credit for an
   // activated child. Exploring a dead end can still earn the yard star.
   const before=puzzle.discovered.size;
   for(const index of indices){
-    if(index===puzzle.startIndex||puzzle.discovered.has(index))continue;
+    if(puzzle.discovered.has(index))continue;
     const piece=parked[index];
-    puzzle.discovered.add(index);
     const payoff=index===puzzle.goalIndex?puzzle.level.actors[index].payoff:null;
-    puzzleYard.add(index,piece.puzzleKind,{prop:piece.activity.prop,inputProp,payoff});
+    puzzleYard.add(index,piece.puzzleKind,{prop:piece.activity.prop,payoff});
+    if(index!==puzzle.startIndex)puzzle.discovered.add(index);
   }
   if(puzzle.discovered.size!==before)updatePuzzleYardProgress();
 }
@@ -1944,7 +1945,16 @@ function updatePuzzleCall(progress){
   setPuzzleDriverLine(reply);
 }
 function setPuzzleDriverLine(line){
-  $('puzzleDriverSpeech').textContent=`“${line}”`;
+  showPuzzleText($('puzzleDriverSpeech'),`“${line}”`);
+}
+function showPuzzleText(element,text){
+  if(element.textContent===text)return;
+  element.textContent=text;
+  if(reducedMotion.matches)return;
+  // Stamp a whole line in at once so the player can read it on the clock.
+  for(const animation of element.getAnimations())if(animation.id==='puzzle-text')animation.cancel();
+  element.animate([{opacity:.68,translate:'0 3px'},{opacity:1,translate:'0 -1px',offset:.66},{translate:'0 0'}],
+    {duration:210,easing:'ease-out'}).id='puzzle-text';
 }
 function nextPuzzleLevel(){
   return puzzle.phase==='seen'&&puzzle.index+1<puzzles.length?puzzle.index+1:null;
@@ -1982,13 +1992,12 @@ function showPuzzleReviewChain(won){
   $('puzzleReviewHint').hidden=won;
   if(won)return;
 
-  const sender=parked[puzzle.selected],visited=new Set(completed.map(({from})=>from));
-  const canContinue=puzzle.nearby.some(index=>!visited.has(index)&&parked[index].puzzleInput===(sender.puzzleOutput??sender.puzzleKind));
+  const sender=parked[puzzle.selected];
   const previous=parked[puzzle.previous];
   let hint=reactionHint(sender);
   if(outcome==='finish'&&last)hint=puzzle.winAt!=null?`Can you get to ${parked[last.to].nickname} before the driver leaves?`:
     `Is there a turn that leaves room for ${parked[last.to].nickname} to finish?`;
-  else if(previous&&!canContinue)hint=`Follow the gold arrow back to ${previous.nickname} and try another branch.`;
+  else if(previous&&!puzzleCanContinue(sender))hint=`Follow the gold arrow back to ${previous.nickname} and try another branch.`;
   $('puzzleReviewHintText').textContent=hint;
 }
 function showPuzzleReview(){
@@ -1997,6 +2006,7 @@ function showPuzzleReview(){
   const vehicle=puzzle.level.name.split(' · ')[1];
   const hidden=won?puzzle.hiddenAtStart:hiddenKids().length;
   const kids=hidden===1?'kid':'kids';
+  $('puzzleReview').dataset.outcome=won?'seen':'left';
   $('puzzleReviewTitle').textContent=won?(puzzle.index===puzzles.length-1?'Final boss cleared':'Level complete'):'The driver left';
   $('puzzleReviewCount').textContent=won?`${hidden} hidden ${kids} protected.`:`${hidden} ${kids} still hidden.`;
   $('puzzleReviewOutcome').textContent=won?`${name} got the driver’s attention before the ${vehicle} moved.`:
@@ -2039,6 +2049,11 @@ function turnToward(piece,target){
 }
 function currentTutorialStep(){
   return puzzle.tutorial?.[puzzle.tutorialStep];
+}
+function puzzleCanContinue(sender){
+  const path=new Set(puzzle.plan.steps.map(({from})=>from));
+  const signal=sender.puzzleOutput??sender.puzzleKind;
+  return puzzle.nearby.some(index=>!path.has(index)&&parked[index].puzzleInput===signal);
 }
 function updatePuzzleTargets(){
   puzzle.nearby=nearbyTargets(parked,puzzle.selected,puzzle.previous);
@@ -2111,10 +2126,13 @@ function updatePuzzleControls(){
   const piece=parked[puzzle.selected];
   showPuzzleCharacter(puzzle.phase==='seen'?parked[puzzle.goalIndex]:piece);
   const guide=$('puzzleGuide');
+  const deadEnd=editable&&!lesson&&puzzle.previous!=null&&!puzzleCanContinue(piece);
+  const mismatch=editable&&!lesson&&puzzle.plan.outcome==='mismatch'?puzzle.plan.steps.at(-1):null;
   guide.hidden=!editable&&!intro;
   guide.toggleAttribute('data-aiming',editable);
   guide.toggleAttribute('data-back',goingBack);
-  $('puzzleStatus').hidden=Boolean(lesson);
+  guide.toggleAttribute('data-dead-end',deadEnd||mismatch!==null);
+  $('puzzleStatus').hidden=Boolean(lesson||mismatch);
   $('puzzleAimKey').hidden=!editable||Boolean(lesson)||!puzzle.nearby.some(index=>index!==puzzle.previous);
   $('puzzleBackKey').hidden=!editable||Boolean(lesson)||puzzle.previous==null;
   puzzleAim.visible=editable;
@@ -2122,16 +2140,22 @@ function updatePuzzleControls(){
   if(editable){
     const focused=parked[puzzle.keyFocus];
     instruction=`Choose a nearby target for ${piece.nickname}`;
+    if(deadEnd)instruction=`${piece.nickname}’s branch fizzled`;
+    else if(mismatch)instruction=`${parked[mismatch.to].nickname} barely reacted`;
     if(lesson)instruction=`${touchInput?'Tap':'Click'} ${parked[lesson.index].nickname}${goingBack?' to go back':''}`;
     if(focused)instruction=`${puzzle.keyFocus===puzzle.previous?'Back to':'Aim at'} ${focused.nickname} · Enter`;
     puzzleAim.position.set(piece.x,.018,piece.z);
     puzzleAim.scale.setScalar(T.MathUtils.clamp(piece.radius+.15,.25,.38));
   }
   const prompt=$('puzzleRotateInstruction');
-  if(prompt.textContent!==instruction)prompt.textContent=instruction;
+  showPuzzleText(prompt,instruction);
   const note=$('puzzleTutorialNote');
-  if(note.textContent!==(lesson?.note??''))note.textContent=lesson?.note??'';
-  note.hidden=!lesson;
+  const early=puzzle.index===1;
+  let guidance=lesson?.note??'';
+  if(deadEnd)guidance=reactionDeadEnd(piece)+(early?' Tap the gold arrow to go back.':'');
+  else if(mismatch)guidance=reactionFailure(piece,parked[mismatch.to])+(early?' Try another blue target.':'');
+  if(note.textContent!==guidance)note.textContent=guidance;
+  note.hidden=!guidance;
   updatePuzzleAimMarks();
 }
 function puzzleIsEditable(time){
@@ -2195,7 +2219,7 @@ function beginPuzzlePreview({from,to,kind}){
   clearPuzzleReaction();
   const source=parked[from];
   if(kind==='lecture'&&source.character==='alix')showPuzzleCharacter(source,'Now I have to read the whole sentence again. That’s the third time.');
-  if(['ball','blocks','ears','plane','truck','watering'].includes(kind)){
+  if(['ball','blocks','ears','plane','truck','watering','skate'].includes(kind)){
     puzzle.movingToy=source.group.userData.motion.toy;
     if(puzzle.movingToy)puzzle.movingToy.visible=false;
   }
@@ -2221,7 +2245,7 @@ function recomputePuzzlePath(time,shot=false){
   const active=new Set(path);
   if(finish)active.add(last.to);
   const source=parked[last?.from];
-  discoverPuzzleToys(active,source?.activity.prop);
+  discoverPuzzleToys(active);
   puzzle.active=active;
   const firstLook=!puzzle.plan;
   puzzle.plan=plan;
@@ -2286,7 +2310,7 @@ function showPuzzleReveal(time){
 }
 function finishPuzzle(time){
   const step=puzzle.plan.steps.at(-1);
-  const target=parked[step.to],source=parked[step.from];
+  const target=parked[step.to];
   clearPuzzleReaction();
   const finish=puzzleFinish(target,puzzle.level,parked.filter(piece=>piece!==target));
   let childSeen=target;
@@ -2312,14 +2336,14 @@ function finishPuzzle(time){
     unlockedPuzzle++;
     try{localStorage.setItem(puzzleProgressKey,puzzles[unlockedPuzzle].vehicle);}catch{}
   }
-  discoverPuzzleToys([step.to],source.activity.prop);
+  discoverPuzzleToys([step.to]);
   puzzle.preview=null;
   gameAudio.setScene('quiet');
   gameAudio.stopPhone();
   $('puzzleDriverSpeech').textContent='';
   puzzle.revealLine=goal.driver;
   gameAudio.reaction(prize.kind);
-  gameAudio.cue('win',puzzle.discovered.size===puzzle.toyCount);
+  gameAudio.cue('win');
   if(reducedMotion.matches)showPuzzleReveal(time);
   else{
     puzzle.revealAt=time+(vehiclePayoffDuration[prize.kind]??(finish.pot?1400:1140));
