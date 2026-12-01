@@ -47,8 +47,8 @@ export const puzzles=[
     {name:'Fawn',character:'fawn',kind:'tablet',x:-.37,z:.70,turn:2,
       response:'hits play on a cartoon ambulance. It has a siren roughly the size of a bus.'},
     {name:'Kelly',character:'kelly',kind:'finish',accepts:'tablet',pose:4,x:.36,z:1.34,turn:0,payoff:'placard',
-      cue:'has a pop-up rescue sign packed flat. She opens it when she hears a siren.',
-      response:'hears the siren and springs up with a giant pop-up rescue sign.',goal:'raise her rescue sign',
+      cue:'has a pop-up STOP sign packed flat. She opens it when she hears a siren.',
+      response:'hears the siren, turns to face the driver, and raises her STOP sign.',goal:'raise her STOP sign',
       driver:'That sign just unfolded into an entire traffic department.'}
   ],decoys:[
     {name:'Ari',kind:'ears',accepts:'tablet',type:0,pose:2,x:.33,z:.44,turn:2,

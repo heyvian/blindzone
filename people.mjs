@@ -336,15 +336,16 @@ function cartoonFace(g,skin,hair,eyes,expression,glasses,features,character){
     return z+d*Math.sqrt(Math.max(0,1-(x/w)**2));
   }
   const y=.11,spacing=[.288,.323,.302,.313][features%4];
+  const stern=expression==='stern',smiling=expression==='laughing';
   eyes.position.y=y;
   for(const side of [-1,1]){
     const x=side*spacing,z=frontAt(x,y);
-    const smiling=expression==='laughing';
-    dot(eyes,pupil,x,0,z+.008,.071,smiling?.062:.092,.032).rotation.y=side*.27;
+    dot(eyes,pupil,x,0,z+.008,.071,smiling?.062:stern?.073:.092,.032).rotation.y=side*.27;
     dot(eyes,white,x-.014,.023,z+.033,.017,.017,.011);
     const fullerBrow=character==='victoria';
-    const brow=dot(g,hair,x,y+.177,frontAt(x,y+.177)+.013,fullerBrow?.110:.094,fullerBrow?.031:.022,.027);
-    brow.rotation.z=side*(expression==='worried'?-.25:.12);
+    const browY=y+(stern?.136:.177);
+    const brow=dot(g,hair,x,browY,frontAt(x,browY)+.013,fullerBrow?.110:.094,fullerBrow?.031:.022,.027);
+    brow.rotation.z=side*(stern?.42:expression==='worried'?-.25:.12);
     dot(g,skin,side*squash*.897,-.097,-.053,.122,.166,.097);
     if(glasses&&!frames[character]){
       const rim=new T.Mesh(glassesRim,hair);
@@ -357,15 +358,15 @@ function cartoonFace(g,skin,hair,eyes,expression,glasses,features,character){
   dot(g,skin,0,noseY,frontAt(0,noseY)+.002,noseWidth,.081,.078);
   if(character==='odin')eyes.userData.mouth=talkingMouth(g,features,frontAt);
   else{
-    const sign=expression==='worried'?-1:1;
-    const breadth=expression==='laughing'?.141:.107;
+    const sign=stern||expression==='worried'?-1:1;
+    const breadth=smiling?.141:stern?.129:.107;
     const key=['smile',features,expression,character==='fawn'?'fawn':''].join(':');
     if(!models.has(key)){
       const curve=new T.CatmullRomCurve3([-1,-.50,0,.50,1].map(step=>{
         const x=step*breadth,y=-.366+sign*.041*step*step;
         return new T.Vector3(x,y,frontAt(x,y)+.005);
       }));
-      const smile=new T.TubeGeometry(curve,12,.012,6);
+      const smile=new T.TubeGeometry(curve,12,stern?.015:.012,6);
       smile.userData.reusable=true;models.set(key,smile);
     }
     g.add(new T.Mesh(models.get(key),pupil));

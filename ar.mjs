@@ -1678,9 +1678,12 @@ function puzzleFinish(piece,level,others){
     return pot.y+beanstalkHeight>forwardCeiling(pot.z)?{pot}:null;
   }
   const standing=child(piece,0),rise=goal.jump??0;
-  const target={...piece,base:piece.base+rise};
-  if(!puzzleFit(standing,piece,others,false)||fits(target,standing)||(rise&&!fits(piece,standing)))return null;
-  return {standing,target,rise};
+  // Kelly turns toward the seated driver as she stands. Reserve that stance
+  // with the others so the sign can go up in a crowded driveway.
+  const grounded=goal.payoff==='placard'?{...piece,turn:turnToward(piece,eye())}:piece;
+  const target={...grounded,base:piece.base+rise};
+  if(!puzzleFit(standing,grounded,others,false)||fits(target,standing)||(rise&&!fits(grounded,standing)))return null;
+  return {standing,grounded,target,rise};
 }
 function makePuzzleLayout(level){
   const rng=seededRandom(level.seed);
@@ -1723,9 +1726,10 @@ function makePuzzleLayout(level){
   }
   const goalIndex=level.actors.length-1,last=solution[goalIndex];
   const finish=puzzleFinish(planned[goalIndex],level,planned.filter((_,index)=>index!==goalIndex));
-  if(!finish||!puzzleFinish(last,level,solution.filter(actor=>actor!==last)))return null;
+  const solvedFinish=puzzleFinish(last,level,solution.filter(actor=>actor!==last));
+  if(!finish||!solvedFinish)return null;
   const reserved=[...planned,...solution];
-  if(finish.standing)reserved.push(placedChild(finish.standing,last));
+  if(solvedFinish.standing)reserved.push(placedChild(solvedFinish.standing,solvedFinish.grounded));
   if(finish.rise)reserved.push(placedChild(finish.standing,finish.target));
   const route=planned.map((actor,index)=>({...actor,aimedAt:index<goalIndex?index+1:undefined}));
   if(traceReaction(route).outcome!=='finish')return null;
@@ -1843,7 +1847,7 @@ function startPuzzle(index){
   const goalIndex=level.actors.length-1;
   const finish=level.actors[goalIndex];
   const goalPose=puzzleFinish(parked[goalIndex],level,parked.filter((_,i)=>i!==goalIndex));
-  const goalSpace=goalPose.standing?[...solidParts(parked[goalIndex],goalPose.standing),...solidParts(goalPose.target,goalPose.standing)]:[];
+  const goalSpace=goalPose.standing?[...solidParts(goalPose.grounded,goalPose.standing),...solidParts(goalPose.target,goalPose.standing)]:[];
   const tutorial=level.tutorial?.map(({target,note})=>({index:parked.findIndex(piece=>piece.nickname===target),note}));
   puzzle={index,level,boardEnd,boardHeight,vehicleBounds,startIndex,goalIndex,hiddenAtStart,selected:startIndex,moved:false,
     phase:'intro',introAccepted,deadline:null,goalSpace,tutorial,tutorialStep:0,
@@ -2320,7 +2324,8 @@ function tickPuzzlePreview(time){
 }
 function showPuzzleReveal(time){
   puzzle.revealAt=null;
-  puzzle.reviewAt=time+(reducedMotion.matches?0:950);
+  // Give the tutorial sign a readable beat from the seat in either motion mode.
+  puzzle.reviewAt=time+(puzzle.tutorial?1450:reducedMotion.matches?0:950);
   setPuzzleDriverLine(puzzle.revealLine,false);
   groupFocus=null;
   driver=true;driverLookYaw=driverLookPitch=0;
@@ -2334,22 +2339,24 @@ function showPuzzleReveal(time){
 function finishPuzzle(time){
   const step=puzzle.plan.steps.at(-1);
   const target=parked[step.to];
+  const goal=puzzle.level.actors[puzzle.goalIndex];
+  const hasSign=goal.payoff==='placard';
   clearPuzzleReaction();
   const finish=puzzleFinish(target,puzzle.level,parked.filter(piece=>piece!==target));
   let childSeen=target;
   if(finish.standing){
     puzzleActivity.clear(target);
     const {puzzleKind,puzzleInput,puzzlePayoff,puzzleResponse,puzzleRecap}=target;
-    childSeen={...drawKid(finish.standing,finish.target,target,'laughing'),puzzleKind,puzzleInput,puzzlePayoff,puzzleResponse,puzzleRecap};
+    childSeen={...drawKid(finish.standing,finish.target,target,hasSign?'stern':'laughing'),puzzleKind,puzzleInput,puzzlePayoff,puzzleResponse,puzzleRecap};
     parked[step.to]=childSeen;
   }
+  if(hasSign)childSeen.group.userData.motion.toy.visible=false;
   puzzle.boardHeight=Math.max(puzzle.boardHeight,childSeen.base+childSeen.height+.12);
   puzzleActivity.apply(childSeen,true,time);
   puzzle.follow=null;
   const crown=atJoint({piece:childSeen,target:childSeen},childSeen.head.clone().add(v(0,childSeen.headRadius,0)));
-  const goal=puzzle.level.actors[puzzle.goalIndex];
   const prize={kind:goal.payoff,child:childSeen,head:crown,route:finish.route,pot:finish.pot,time};
-  puzzle.payoffSight=finish.route?.sight;
+  puzzle.payoffSight=finish.route?.sight??(hasSign?crown:null);
   if(finish.rise&&!reducedMotion.matches){
     puzzle.jump={prize,start:time,rise:finish.rise};
     childSeen.group.position.y-=finish.rise;
@@ -2363,7 +2370,7 @@ function finishPuzzle(time){
   puzzle.preview=null;
   gameAudio.setScene('quiet');
   gameAudio.stopPhone();
-  $('puzzleDriverSpeech').textContent='';
+  setPuzzleDriverLine('');
   puzzle.revealLine=goal.driver;
   gameAudio.reaction(prize.kind);
   gameAudio.cue('win');
@@ -3090,6 +3097,7 @@ function updateIdle(time){
         head.rotation.x+=.24*motion.chainStartle;
         head.rotation.z-=.10*motion.chainStartle;
       }
+      if(puzzle.phase==='seen'&&piece.puzzlePayoff==='placard')head.lookAt(root.localToWorld(eye()));
     }
   }
   if(waterSprays.count)waterSprays.instanceMatrix.needsUpdate=true;
@@ -3629,7 +3637,10 @@ function setView() {
     return;
   }
   const horizontalLimit=driver?T.MathUtils.radToDeg(2*Math.atan(Math.tan(T.MathUtils.degToRad(driverHorizontalFov/2))/camera.aspect)):0;
-  const viewField=driver?Math.min(driverVerticalFov,horizontalLimit):49;
+  const readingSign=driver&&puzzle?.phase==='seen'&&parked[puzzle.goalIndex].puzzlePayoff==='placard';
+  // Frame the lettering and Kelly's face without moving the scoring eye.
+  const verticalLimit=readingSign?Math.max(25,T.MathUtils.radToDeg(2*Math.atan(.23/camera.aspect))):driverVerticalFov;
+  const viewField=driver?Math.min(verticalLimit,horizontalLimit):49;
   if(camera.fov!==viewField){camera.fov=viewField;camera.updateProjectionMatrix();}
   const revealing=puzzle?.revealAt!=null;
   $('puzzleOverview').hidden=puzzle?.phase!=='setup'||!(puzzle.follow||viewZoom!==1)||driver||revealing;

@@ -150,12 +150,14 @@ export function createChainVisuals(root){
     clipboard.add(line);
   }
   const placard=new T.Group();
-  const signCanvas=document.createElement('canvas');signCanvas.width=256;signCanvas.height=144;
+  const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=288;
   const ink=signCanvas.getContext('2d');
-  ink.fillStyle='#f6f27a';ink.fillRect(0,0,256,144);
-  ink.strokeStyle='#273f33';ink.lineWidth=9;ink.strokeRect(7,7,242,130);
-  ink.fillStyle='#a63135';ink.textAlign='center';ink.font='900 78px sans-serif';ink.fillText('STOP',128,85,220);
-  ink.fillStyle='#273f33';ink.font='bold 21px sans-serif';ink.fillText('RESCUE PLAN',128,115);
+  ink.fillStyle='#f6f27a';ink.fillRect(0,0,512,288);
+  ink.strokeStyle='#273f33';ink.lineWidth=16;ink.strokeRect(14,14,484,260);
+  ink.fillStyle='#a63135';ink.textAlign='center';ink.font='900 127px sans-serif';ink.fillText('STOP',256,137,446);
+  ink.fillStyle='#273f33';ink.font='bold 42px sans-serif';
+  ink.fillText('CHECK YOUR',256,195,440);
+  ink.fillText('SURROUNDINGS',256,242,440);
   const signMap=new T.CanvasTexture(signCanvas);signMap.colorSpace=T.SRGBColorSpace;
   const sign=new T.Group(),signFace=new T.PlaneGeometry(.72,.405),signInk=new T.MeshBasicMaterial({map:signMap});
   for(const side of [-1,1]){
@@ -475,8 +477,9 @@ export function createChainVisuals(root){
       beanstalk.scale.y=.001;
       awardMotion={time};
     }else if(kind==='placard'){
-      placard.position.copy(head).add(new T.Vector3(0,.17,0));
-      placard.rotation.y=Math.atan2(-child.x,-child.z);
+      // Put the handle on her raised-hand side, outside her face in the reveal.
+      placard.position.copy(head).add(new T.Vector3(.16*Math.cos(yaw),.17,-.16*Math.sin(yaw)));
+      placard.rotation.y=yaw;
       sign.scale.set(.2,.85,1);
       awardMotion={time,child,head};
     }else if(kind==='balloonCatch'){
