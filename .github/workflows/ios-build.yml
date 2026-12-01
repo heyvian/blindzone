@@ -1,0 +1,39 @@
+name: Build unsigned Blind Zone iPhone archive
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ios-build.yml
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bundle the offline game
+        run: |
+          npm --prefix mobile ci
+          npm --prefix mobile run build
+      - name: Archive for iPhone
+        run: |
+          xcodebuild -version
+          xcodebuild -project mobile/ios/BlindZone.xcodeproj -scheme BlindZone -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/BlindZone.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          test -s "$RUNNER_TEMP/BlindZone.xcarchive/Products/Applications/BlindZone.app/www/game.js"
+          ditto -c -k --keepParent "$RUNNER_TEMP/BlindZone.xcarchive" "$RUNNER_TEMP/BlindZone-unsigned.xcarchive.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlindZone-unsigned-Xcode-archive
+          path: ${{ runner.temp }}/BlindZone-unsigned.xcarchive.zip
+          if-no-files-found: error
+          retention-days: 7
