@@ -38,16 +38,25 @@ export function nearbyTargets(actors,from,previous){
 // wooden blocks.
 // Coordinates are metres from the bumper. Turns reserve room for poses, and
 // seconds set the driver's patience independently of the vehicle's geometry.
-// The small-car tutorial teaches one handoff. Later vehicles hide larger
-// crowds, with longer chains and dead ends to read under time pressure.
+// The small-car tutorial gives players a wrong turn to undo before the
+// timed levels ask them to spot and solve their own dead ends.
 export const puzzles=[
-  {name:'Tutorial · Camry',vehicle:'2014 Toyota Camry',seconds:60,seed:184,actors:[
+  {name:'Tutorial · Camry',vehicle:'2014 Toyota Camry',seed:184,actors:[
     {name:'Fawn',character:'fawn',kind:'tablet',x:-.37,z:.70,turn:2,
       response:'hits play on a cartoon ambulance. It has a siren roughly the size of a bus.'},
     {name:'Kelly',character:'kelly',kind:'stand',accepts:'tablet',pose:4,x:.36,z:1.34,turn:0,payoff:'placard',
       cue:'has a pop-up rescue sign packed flat. She opens it when she hears a siren.',
       response:'hears the siren and springs up with a giant pop-up rescue sign.',goal:'raise her rescue sign',
       driver:'That sign just unfolded into an entire traffic department.'}
+  ],decoys:[
+    {name:'Ari',kind:'ears',accepts:'tablet',type:0,pose:2,x:.33,z:.44,turn:2,
+      cue:'is holding a balloon by the neck and covers their ears when a siren sounds.',
+      response:'startles at the siren and gets ready to let go of the balloon.'}
+  ],detours:[{from:'Fawn',to:'Ari',mismatch:'Kelly'}],tutorial:[
+    {target:'Ari',note:'The gold ring marks Fawn. Aim her cartoon siren at the blue target.'},
+    {target:'Kelly',note:'The siren startled Ari. See what happens when Ari sends the balloon toward Kelly.'},
+    {target:'Fawn',note:'Dead end! Kelly needs a siren. The gold arrow takes you back so you can try another branch.'},
+    {target:'Kelly',note:'Try the other branch. Fawn’s siren can get Kelly to raise her rescue sign.'}
   ]},
   {name:'Level 2 · CR-V',vehicle:'2019 Honda CR-V',seconds:57,seed:321,actors:[
     {name:'Odin',character:'odin',kind:'story',x:-.36,z:.78,turn:2,

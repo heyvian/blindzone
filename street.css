@@ -204,6 +204,8 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 .layout[data-puzzle] .puzzle-guide { display: flex; }
 #puzzleRotateInstruction { display: inline-flex; align-items: center; gap: 6px; color: var(--yellow-light); }
 .puzzle-guide[data-aiming] #puzzleRotateInstruction { color: var(--puzzle-cyan); }
+.puzzle-guide[data-back] #puzzleRotateInstruction { color: var(--chain-amber); }
+#puzzleTutorialNote { margin-top: 3px; color: var(--console-text); font-size: .8rem; line-height: 1.25; }
 .puzzle-live-key { display: inline-flex; align-items: center; gap: 5px; color: var(--console-text); font-size: .74rem; }
 .puzzle-live-key::before {
   width: .72em;
@@ -249,7 +251,7 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   white-space: nowrap;
 }
 #puzzleStatus, #puzzleCharacter { color: var(--console-muted); font-size: .88rem; }
-.cast-note { display: flex; align-items: center; gap: 8px; }
+.cast-note { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--console-border); }
 .cast-note img { flex: none; border: 1px solid #708578; border-radius: 5px; }
 .cast-note strong { color: var(--console-text); }
 .cast-note p { margin-top: 2px; }
@@ -338,6 +340,7 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   animation: tutorial-ripple 1.8s ease-out infinite;
   content: "";
 }
+.puzzle-tutorial-cue[data-back]::before { border-color: var(--chain-amber); }
 .puzzle-tutorial-pointer {
   position: absolute;
   top: 0;
