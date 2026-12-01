@@ -302,6 +302,11 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
   }
   if(lifted){
     liftedChassis(g,axles,L,R,sill,wheelTrack);
+    const pipe=vec(W*.80,sill-.20,-L+.35),tip=vec(W*1.02,sill-.16,-L-.011);
+    const direction=tip.clone().sub(pipe).normalize();
+    rod(g,chrome,pipe,tip,.063);
+    rod(g,plastic,tip,tip.clone().addScaledVector(direction,.005),.048);
+    g.userData.exhaust={tip,direction};
     block(g,frameSteel,0,sill+.035,-.071,W*1.76,.133,.24);
     block(g,chrome,0,sill+.086,.038,W*1.65,.031,.042);
     for(const s of [-1,1]){

@@ -26,7 +26,10 @@
 <section class="stage" aria-label="Game">
   <div class="stage-head">
     <strong id="sceneVehicle">2016 Cadillac Escalade</strong>
-    <select id="puzzleLevel" aria-label="Puzzle level" hidden></select>
+    <div id="puzzleToolbar" class="puzzle-toolbar" hidden>
+      <select id="puzzleLevel" aria-label="Puzzle level"></select>
+      <output id="puzzleScore" class="puzzle-score"><b>0</b><span>kids out of sight</span></output>
+    </div>
     <div class="stage-controls"><button id="sound" aria-pressed="true">Sound on</button><button id="driver" aria-pressed="false">Driver’s view</button><button id="puzzleFullscreen" type="button" hidden>Full screen</button><button id="packingMenu" type="button" hidden>Game menu</button></div>
   </div>
   <div id="puzzleHeader" class="puzzle-header" hidden>
@@ -59,7 +62,7 @@
     <div id="puzzleEndpoints" class="puzzle-endpoints" hidden>
       <button type="button" id="puzzleGoalPin" class="puzzle-pin puzzle-pin-goal" data-side="right" hidden><strong>Goal</strong><span id="puzzleGoalName"></span></button>
     </div>
-    <div class="score"><output id="score">0</output><div><span id="hiddenCountLabel">kids hidden</span><small id="bestScore"></small></div></div>
+    <div class="score"><output id="score">0</output><div><span>kids hidden</span><small id="bestScore"></small></div></div>
     <button id="overview" hidden>Zoom out</button>
     <div id="speech" class="speech" hidden></div><div id="comboHint" class="combo-hint" hidden></div>
     <div id="puzzleDriverSpeech" class="speech puzzle-driver-speech" aria-live="polite" aria-label="Driver" hidden></div>

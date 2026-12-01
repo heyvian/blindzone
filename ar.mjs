@@ -14,6 +14,7 @@ import {makeProp,propSizes,waterDrops} from './play-props.mjs';
 import {floorGrip,heldGrip,playStep,reachBudget,twoHands} from './play-choreography.mjs';
 import {makeDepartureProps,makeStreetProps} from './street-props.mjs';
 import {createDeparture,firstDepartureContact,wheelPosition} from './departure.mjs';
+import {makeDieselExhaust} from './diesel-exhaust.mjs';
 import {directions,directionAt,distanceBetween,nearbyTargets,puzzles,phoneCall,reactionDeadEnd,reactionFailure,reactionHint,reactionProps,reactionSuccess,traceReaction} from './visibility-puzzle.mjs';
 import {createChainVisuals,beanstalkHeight} from './chain-visuals.mjs';
 import {vehiclePayoffDuration,vehiclePayoffRoute} from './puzzle-payoffs.mjs';
@@ -84,6 +85,9 @@ const placementEffects=makePlacementEffects(root);
 const gameAudio=makeGameAudio($('sound'));
 const sky=new T.Color(0xbcd9e5);
 const neighborhoodFog=new T.Fog(0xbcd9e5,23,68);
+const dieselExhaust=makeDieselExhaust(neighborhood);
+const sootHaze=new T.Color(0x444047);
+let exhaustHaze=0;
 scene.add(neighborhood);
 root.add(model,driverAvatar,board,kids,carry,streetProps);
 scene.add(root,new T.HemisphereLight(0xeaf4ff,0x756452,2.3));
@@ -1801,7 +1805,7 @@ function makePuzzleLayout(level){
   return planned;
 }
 function setPuzzleControls(active){
-  for(const id of ['puzzleLevel','puzzleHeader','puzzleControls'])$(id).hidden=!active;
+  for(const id of ['puzzleToolbar','puzzleHeader','puzzleControls'])$(id).hidden=!active;
   for(const id of ['sceneVehicle','packingControls','vehicleSetup','bestScore'])$(id).hidden=active;
   puzzleFullscreen.setAvailable(active);
   if(active)renderer.domElement.setAttribute('aria-describedby','puzzleRotateInstruction puzzleTutorialNote puzzleKeyboardHint');
@@ -2627,7 +2631,10 @@ function refresh() {
   updateActivityClearance();
   const count=parked.length-visiblePlaced.length;
   for(const id of ['score','xrScore']) $(id).value=count;
-  $('hiddenCountLabel').textContent=puzzle?'kids the driver can’t see':'kids hidden';
+  if(puzzle){
+    const number=$('puzzleScore').firstElementChild;
+    if(number.textContent!==String(count))number.textContent=count;
+  }
   const best=personalBest();
   $('bestScore').textContent=best?'Your best '+best:'No score yet';
   const poseText=auto?(piece?piece.nickname+' · '+piece.poseLabel:'Dealing the crowd…'):piece.poseLabel;
@@ -3532,6 +3539,19 @@ function tickEnding(time){
     }
   }
 }
+function updateDieselExhaust(time){
+  const outlet=mode==='3d'&&puzzle&&!driver&&!reducedMotion.matches?coachwork.userData.exhaust:null;
+  const departure=ending?.route&&(ending.phase==='drive'||ending.phase==='result')?ending:null;
+  const haze=dieselExhaust.update(time,outlet,departure,camera.position.z);
+  if(haze===exhaustHaze)return;
+  // Only the loss cutaway gets street-wide haze. Restore the sunny scene
+  // as the smoke disperses, including when a player retries mid-cloud.
+  neighborhoodFog.near=T.MathUtils.lerp(23,1,haze);
+  neighborhoodFog.far=T.MathUtils.lerp(68,21,haze);
+  neighborhoodFog.color.copy(sky).lerp(sootHaze,haze*.88);
+  if(mode==='3d')scene.background=haze?neighborhoodFog.color:sky;
+  exhaustHaze=haze;
+}
 for(const button of document.querySelectorAll('[data-auto]')) button.onclick=startAuto;
 for(const button of document.querySelectorAll('[data-combo]')) button.onclick=previewCombo;
 for(const button of document.querySelectorAll('[data-stance]')) button.onclick=cyclePose;
@@ -4235,6 +4255,7 @@ renderer.setAnimationLoop((time,frame) => {
   tickNextCheck();
   tickPuzzle(time);
   tickEnding(time);
+  updateDieselExhaust(time);
   if(puzzleAim.visible){
     const pulse=reducedMotion.matches?0:Math.sin(time*.004);
     puzzleAim.scale.setScalar(T.MathUtils.clamp(parked[puzzle.selected].radius+.15,.25,.38)*(1+.035*pulse));
