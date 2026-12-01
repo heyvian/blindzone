@@ -3743,7 +3743,6 @@ $('puzzleLevel').onchange=event=>startPuzzle(Number(event.target.value));
 $('puzzleRetry').onclick=()=>startPuzzle(puzzle.index);
 $('puzzleNext').onclick=$('puzzleReviewNext').onclick=advancePuzzle;
 $('puzzleReviewRetry').onclick=()=>startPuzzle(puzzle.index);
-$('puzzleReviewBack').onclick=dismissPuzzleReview;
 $('puzzleReview').addEventListener('cancel',event=>{
   event.preventDefault();
   dismissPuzzleReview();
