@@ -67,6 +67,11 @@
     <div id="endingCaption" class="driver-aside ending-caption" role="status" hidden>
       <strong id="endingTitle"></strong><span id="endingLine"></span>
     </div>
+    <section id="puzzleBrief" class="round-card puzzle-brief-card" aria-labelledby="puzzleBriefName" hidden>
+      <img id="puzzleBriefPortrait" width="58" height="58" alt="">
+      <div><h3 id="puzzleBriefName"></h3><p id="puzzleBriefLine"></p></div>
+      <button id="acceptPuzzleBrief" type="button" class="primary" aria-describedby="puzzleBriefLine">Start level</button>
+    </section>
     <section id="roundIntro" class="round-screen" aria-labelledby="roundIntroTitle" hidden>
       <div class="round-card">
         <h3 id="roundIntroTitle">Get the driver’s attention</h3>
@@ -139,13 +144,11 @@
       <h3 id="puzzleReviewTitle"></h3>
       <p id="puzzleReviewDescription"><strong id="puzzleReviewCount"></strong> <span id="puzzleReviewOutcome"></span></p>
       <p id="puzzleReviewYard" hidden></p>
-      <div class="puzzle-review-chain">
+      <section class="puzzle-review-chain" aria-labelledby="puzzleReviewChainTitle">
         <h4 id="puzzleReviewChainTitle">Chain reaction</h4>
-        <div class="puzzle-review-history" tabindex="0" aria-labelledby="puzzleReviewChainTitle" role="region">
-          <ol id="puzzleReviewSteps"></ol>
-          <p id="puzzleReviewAttempt" hidden></p>
-        </div>
-      </div>
+        <ol id="puzzleReviewSteps"></ol>
+        <p id="puzzleReviewAttempt" hidden></p>
+      </section>
       <div id="puzzleReviewHint" hidden>
         <strong>What’s next?</strong>
         <p id="puzzleReviewHintText"></p>

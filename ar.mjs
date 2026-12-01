@@ -1719,13 +1719,13 @@ function makePuzzleLayout(level){
     return identity;
   }
   const actors=[...level.actors,...(level.decoys??[])];
-  for(const {name,kind,type,x,z,turn,solved=turn,accepts,output,cue,response,pose=3,character,toy,payoff} of actors){
+  for(const {name,kind,type,x,z,turn,solved=turn,accepts,output,cue,response,recap,pose=3,character,toy,payoff} of actors){
     const identity=puzzlePerson(type,pose,kind,character,toy);
     identity.nickname=name;
     const piece=child(identity,pose);
     const initial=flatTarget(x,z,turn),goal=flatTarget(x,z,solved);
     if(!puzzleFit(piece,initial,planned)||!puzzleFit(piece,goal,solution))return null;
-    const reaction={puzzleKind:kind,puzzleInput:accepts,puzzleOutput:output,puzzleCue:cue,puzzleResponse:response,puzzlePayoff:payoff};
+    const reaction={puzzleKind:kind,puzzleInput:accepts,puzzleOutput:output,puzzleCue:cue,puzzleResponse:response,puzzleRecap:recap,puzzlePayoff:payoff};
     planned.push({...placedChild(piece,initial),...reaction});
     solution.push({...placedChild(piece,goal),...reaction});
   }
@@ -1803,6 +1803,7 @@ function setPuzzleControls(active){
   else renderer.domElement.removeAttribute('aria-describedby');
   stage.closest('.layout').toggleAttribute('data-puzzle',active);
   if(!active){
+    $('puzzleBrief').hidden=true;
     $('puzzleEndpoints').hidden=true;
     $('puzzleGuide').hidden=true;
     $('puzzleAimMarks').hidden=true;
@@ -1820,6 +1821,7 @@ function startPuzzle(index){
   puzzleYard.reset({level:index,seed:puzzles[index].seed});
   if(puzzle)puzzleActivity.clear();
   const level=puzzles[index];
+  const introAccepted=puzzle?.index===index&&puzzle.introAccepted===true;
   const previousTrail=puzzle?.index===index?puzzle.trail:[];
   if(!puzzle)packingPreset={name:profile.name,height:$('difficulty').value,
     measurements:$('preset').value==='custom'?{...sizes}:null,eye:baselineEye};
@@ -1850,7 +1852,7 @@ function startPuzzle(index){
   const goalSpace=goalPose.standing?[...solidParts(parked[goalIndex],goalPose.standing),...solidParts(goalPose.target,goalPose.standing)]:[];
   const tutorial=level.tutorial?.map(({target,note})=>({index:parked.findIndex(piece=>piece.nickname===target),note}));
   puzzle={index,level,boardEnd,boardHeight,vehicleBounds,startIndex,goalIndex,hiddenAtStart,selected:startIndex,moved:false,
-    phase:'intro',deadline:null,goalSpace,tutorial,tutorialStep:0,
+    phase:'intro',introAccepted,deadline:null,goalSpace,tutorial,tutorialStep:0,
     call:phoneCall(),beat:-1,trail:previousTrail,active:new Set(),discovered:new Set(),nearby:[],marks:[],
     toyCount:level.actors.length+(level.decoys?.length??0)-1};
   $('puzzleAimMarks').replaceChildren();
@@ -1869,10 +1871,20 @@ function startPuzzle(index){
   $('puzzleStatus').textContent='';
   $('puzzleTrail').hidden=true;
   $('puzzleCharacter').hidden=true;
+  const {host,line}=level.intro;
+  $('puzzleBriefPortrait').src=`./cast/${host}.webp`;
+  $('puzzleBriefName').textContent=namedCast[host].name;
+  $('puzzleBriefLine').textContent=`“${line.replace('{count}',hiddenAtStart)}”`;
+  $('acceptPuzzleBrief').textContent=tutorial?'Start tutorial':'Start level';
+  $('puzzleBrief').hidden=introAccepted;
   updatePuzzleTargets();
   refresh();setView();
   if(!stage.hasAttribute('data-immersive'))stage.scrollIntoView({block:'start'});
-  renderer.domElement.focus({preventScroll:true});
+  focusPuzzle();
+}
+function focusPuzzle(){
+  const entry=puzzle?.phase==='intro'&&!puzzle.introAccepted?$('acceptPuzzleBrief'):renderer.domElement;
+  entry.focus({preventScroll:true});
 }
 function leavePuzzle(){
   $('puzzleReview').close();
@@ -1969,8 +1981,9 @@ function showPuzzleReviewChain(won){
   // completed reactions and describe that attempt separately from them.
   const interrupted=!won&&['mismatch','loop','finish'].includes(outcome);
   const completed=interrupted?steps.slice(0,-1):steps;
-  const lines=steps.length?[reactionSuccess(parked[puzzle.startIndex]),
-    ...completed.map(({to})=>reactionSuccess(parked[to]))]:[];
+  const actors=steps.length?[parked[puzzle.startIndex],...completed.map(({to})=>parked[to])]:[];
+  const lines=actors.map(actor=>actor.puzzleRecap?`${actor.nickname} ${actor.puzzleRecap}`:reactionSuccess(actor));
+  $('puzzleReview').toggleAttribute('data-long-chain',lines.length>=5);
   const list=$('puzzleReviewSteps');
   list.replaceChildren(...lines.map(line=>{
     const item=document.createElement('li');
@@ -2002,11 +2015,12 @@ function showPuzzleReviewChain(won){
 }
 function showPuzzleReview(){
   const won=puzzle.phase==='seen';
+  const review=$('puzzleReview');
   const name=parked[puzzle.goalIndex].nickname;
   const vehicle=puzzle.level.name.split(' · ')[1];
   const hidden=won?puzzle.hiddenAtStart:hiddenKids().length;
   const kids=hidden===1?'kid':'kids';
-  $('puzzleReview').dataset.outcome=won?'seen':'left';
+  review.dataset.outcome=won?'seen':'left';
   $('puzzleReviewTitle').textContent=won?(puzzle.index===puzzles.length-1?'Final boss cleared':'Level complete'):'The driver left';
   $('puzzleReviewCount').textContent=won?`${hidden} hidden ${kids} protected.`:`${hidden} ${kids} still hidden.`;
   $('puzzleReviewOutcome').textContent=won?`${name} got the driver’s attention before the ${vehicle} moved.`:
@@ -2020,9 +2034,9 @@ function showPuzzleReview(){
   const advance=won&&next!==null;
   nextButton.classList.toggle('primary',advance);
   retry.classList.toggle('primary',!advance);
-  $('puzzleReview').showModal();
-  $('puzzleReviewSteps').parentElement.scrollTop=0;
-  (advance?nextButton:retry).focus();
+  review.showModal();
+  review.scrollTop=0;
+  (advance?nextButton:retry).focus({preventScroll:true});
 }
 function dismissPuzzleReview(){
   $('puzzleReview').close();
@@ -2124,7 +2138,8 @@ function updatePuzzleControls(){
   if(!result.hidden)result.textContent=puzzle.phase==='seen'?'The driver stopped':'The driver left';
   $('puzzleRetry').classList.toggle('primary',!result.hidden&&next===null);
   const piece=parked[puzzle.selected];
-  showPuzzleCharacter(puzzle.phase==='seen'?parked[puzzle.goalIndex]:piece);
+  if(intro&&!puzzle.introAccepted)$('puzzleCharacter').hidden=true;
+  else showPuzzleCharacter(puzzle.phase==='seen'?parked[puzzle.goalIndex]:piece);
   const guide=$('puzzleGuide');
   const deadEnd=editable&&!lesson&&puzzle.previous!=null&&!puzzleCanContinue(piece);
   const mismatch=editable&&!lesson&&puzzle.plan.outcome==='mismatch'?puzzle.plan.steps.at(-1):null;
@@ -2316,8 +2331,8 @@ function finishPuzzle(time){
   let childSeen=target;
   if(finish.standing){
     puzzleActivity.clear(target);
-    const {puzzleKind,puzzleInput,puzzlePayoff,puzzleResponse}=target;
-    childSeen={...drawKid(finish.standing,finish.target,target,'laughing'),puzzleKind,puzzleInput,puzzlePayoff,puzzleResponse};
+    const {puzzleKind,puzzleInput,puzzlePayoff,puzzleResponse,puzzleRecap}=target;
+    childSeen={...drawKid(finish.standing,finish.target,target,'laughing'),puzzleKind,puzzleInput,puzzlePayoff,puzzleResponse,puzzleRecap};
     parked[step.to]=childSeen;
   }
   puzzle.boardHeight=Math.max(puzzle.boardHeight,childSeen.base+childSeen.height+.12);
@@ -2376,12 +2391,14 @@ function pauseForRotation(waiting){
     if(puzzle.follow?.from)puzzle.follow.start+=delay;
     if(puzzle.preview)puzzle.preview.start+=delay;
     puzzle.rotationPausedAt=null;
-    renderer.domElement.focus({preventScroll:true});
+    focusPuzzle();
   }
 }
 function tickPuzzle(time){
   if(!puzzle||puzzle.phase==='left'||puzzle.rotationPausedAt!=null)return;
   if(puzzle.phase==='intro'){
+    // Players can read the host's line before the overview or phone call starts.
+    if(!puzzle.introAccepted)return;
     // Give the player the overview and starter close-up before the timed
     // levels start spending the driver's patience.
     puzzle.introAt??=time;
@@ -3658,6 +3675,12 @@ $('startPuzzle').onclick=event=>{
   if(event.pointerType)touchInput=event.pointerType==='touch';
   puzzleFullscreen.enter();
   startPuzzle(0);
+};
+$('acceptPuzzleBrief').onclick=()=>{
+  if(puzzle?.phase!=='intro'||puzzle.introAccepted)return;
+  puzzle.introAccepted=true;
+  $('puzzleBrief').hidden=true;
+  focusPuzzle();
 };
 $('puzzleGoalPin').onclick=()=>tapPuzzleChild(parked[puzzle?.goalIndex]);
 $('puzzleLevel').onchange=event=>startPuzzle(Number(event.target.value));
