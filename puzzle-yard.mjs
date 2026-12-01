@@ -5,10 +5,11 @@ const toys={
   water:['blaster',2.15],ball:['ball',2.15],blocks:['blocks',2.3],ears:['balloon',2.65],
   pinwheel:['pinwheel',3.05],lecture:['book',2.75],plane:['plane',2.8],dino:['dinosaur',2.35],
   tablet:['tablet',2.7],clipboard:['clipboard',2.7],truck:['truck',2.5],watering:['watering-can',2.5],
-  fish:['bucket',2.4],bell:['desk-bell',3.4],story:['binoculars',2.8],stand:['wagon',1.04]
+  fish:['bucket',2.4],bell:['desk-bell',3.4],story:['binoculars',2.8],finish:['wagon',1.04]
 };
-const prizes={beanstalk:['seedlings',2.7],placard:['clipboard',2.7],kite:['plane',3.25],bookCatch:['book',2.3],
-  blockCatch:['blocks',2.45],balloonCatch:['balloon',2.8],planeCatch:['plane',3.05],dinoCatch:['dinosaur',2.5]};
+const prizes={beanstalk:['seedlings',2.7],placard:['clipboard',2.7],bookCatch:['book',2.3],
+  balloonCatch:['balloon',2.8],dinoCatch:['dinosaur',2.5],mudSplat:['catapult',1.9],
+  bubbleCloud:['bubbles',3.45],catHood:['plane',3.05]};
 const colors=[0xe87686,0xf0bf51,0x5abccc,0xad8bd9,0xe69162];
 
 // Use the outer driveway shoulders where a close camera crops the lawns.
@@ -29,7 +30,7 @@ export function makePuzzleYard(){
     const shoulder=compact?shoulderSlots[order]:null;
     const [x,z]=shoulder??lawnSlots[order%lawnSlots.length];
     const lawnRow=Math.floor(order/lawnSlots.length),ground=shoulder?-.012:-.03;
-    const [defaultToy,scale]=prizes[payoff]??toys[kind]??toys.stand;
+    const [defaultToy,scale]=prizes[payoff]??toys[kind]??toys.finish;
     const toyKind=defaultToy==='blocks'&&(prop==='house-blocks'||inputProp==='house-blocks')?'house-blocks':defaultToy;
     const toy=makeProp(toyKind,colors[order%colors.length],scale);
     toy.name=`Yard toy ${index}: ${toyKind}`;

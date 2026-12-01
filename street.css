@@ -594,6 +594,14 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 :is(#puzzleReview, #puzzleRotate) .round-card { width: 100%; }
 :is(#puzzleReview, #puzzleRotate)::backdrop { background: #18271d9c; }
 #puzzleReviewYard { color: var(--yellow-light); font-weight: 700; }
+#puzzleReview .round-card { gap: 8px; }
+.puzzle-review-chain { min-width: 0; padding-top: 7px; border-top: 1px solid var(--console-border); }
+.puzzle-review-chain h4, #puzzleReviewHint strong { margin: 0 0 4px; color: var(--yellow-light); font-size: .84rem; }
+.puzzle-review-history { max-height: min(26dvh, 10rem); padding-right: 5px; overflow: auto; overscroll-behavior: contain; }
+.puzzle-review-history ol { margin: 0; padding-inline-start: 1.35rem; font-size: .81rem; line-height: 1.35; }
+.puzzle-review-history li + li { margin-top: 4px; }
+#puzzleReviewAttempt { margin-top: 4px; color: var(--console-muted); }
+#puzzleReviewHint p { color: var(--console-text); font-size: .81rem; }
 #roundTotal { font-weight: 730; color: var(--yellow-light); }
 #roundPotential { color: #c8d9c9; }
 @media (max-width: 690px) {

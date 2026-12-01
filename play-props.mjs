@@ -13,6 +13,7 @@ export const propSizes={
   'house-blocks':[.25,.26,.18],'house-block':[.09,.09,.09],'house-roof':[.23,.11,.15],
   dinosaur:[.145,.16,.25],balloon:[.13,.22,.13],boat:[.15,.13,.22],pinecone:[.105,.105,.12],
   pinwheel:[.13,.19,.085],plane:[.20,.09,.15],bubbles:[.079,.14,.08],
+  catapult:[.25,.16,.37],cat:[.20,.29,.50],
   binoculars:[.14,.071,.096],bucket:[.24,.24,.24],blaster:[.085,.15,.29],
   scooter:[.30,.61,.66],trike:[.44,.56,.68],bike:[.40,.77,.95],
   pool:[1.26,.22,1.26],wagon:[.41,.27,.66],hoop:[.65,.035,.65]
@@ -308,6 +309,62 @@ export function makeProp(kind,paint=coral,scale=1) {
       }
       block(cream,0,.032,.008,.012,.022,.128);
       break;
+    case 'catapult': {
+      const wood=0xbe844e;
+      for(const x of [-.10,.10]){
+        block(wood,x,.022,0,.045,.044,.37);
+        rod(wood,[x,.032,-.084],[0,.093,0],.021);
+      }
+      cylinder(charcoal,0,.093,0,.014,.24,.014).rotateZ(Math.PI/2);
+      const arm=new T.Group(),release=new T.Object3D();
+      arm.position.y=.093;group.add(arm);
+      block(0xe2ad61,0,0,0,.057,.027,.32,arm);
+      block(0xdf563c,0,.021,.131,.105,.026,.047,arm);
+      cylinder(wood,0,.018,-.145,.066,.041,.066,arm);
+      const mud=round(0x765039,0,.050,-.145,.052,.035,.051,arm);
+      release.position.set(0,.04,.13);arm.add(release);
+      group.userData.catapult={arm,mud};
+      group.userData.receive=release;
+      break;
+    }
+    case 'cat': {
+      const fur=0xd68543,stripe=0x9c512d,muzzle=0xffe2b7;
+      round(fur,0,.141,-.032,.082,.086,.178);
+      round(muzzle,0,.093,.025,.060,.043,.13);
+      for(const z of [-.147,-.092,-.036])round(stripe,0,.196,z,.069,.035,.019);
+      const head=new T.Group();head.position.set(0,.20,.13);group.add(head);
+      round(fur,0,0,.007,.092,.083,.077,head);
+      for(const side of [-1,1]){
+        const ear=mesh(triangle,fur,side*.061,.080,.007,.032,.091,.027,head);
+        ear.rotation.z=-side*.23;
+        const inner=mesh(triangle,0xde9a86,side*.062,.082,.025,.021,.058,.015,head);
+        inner.rotation.z=ear.rotation.z;
+        round(muzzle,side*.027,-.029,.067,.035,.025,.021,head);
+        round(0xbae084,side*.044,.024,.069,.026,.024,.012,head);
+        round(charcoal,side*.044,.024,.080,.006,.019,.004,head);
+        round(0xfff8df,side*.051,.031,.082,.004,.004,.003,head);
+        for(const y of [-.039,-.025,.004])rod(0xe6c9a5,[side*.042,-.028,.079],[side*.116,y,.069],.002,head);
+      }
+      round(0x69403f,0,-.019,.091,.013,.009,.006,head);
+      round(0x84a691,0,.145,.087,.074,.027,.065);
+      round(gold,0,.111,.136,.015,.019,.008);
+      const legs=[];
+      for(const z of [-.140,.091])for(const x of [-.052,.052]){
+        const leg=new T.Group();leg.position.set(x,.135,z);group.add(leg);legs.push(leg);
+        round(fur,0,-.049,0,.025,.060,.027,leg);
+        round(muzzle,0,-.107,.008,.028,.027,.035,leg);
+      }
+      const tail=new T.Group();tail.position.set(0,.16,-.173);group.add(tail);
+      const curl=[[0,0,0],[.028,.045,-.094],[.039,.121,-.149],[.021,.179,-.151],[-.020,.186,-.126]];
+      for(let i=1;i<curl.length;i++){
+        rod(i%2?fur:stripe,curl[i-1],curl[i],.021-i*.002,tail);
+        round(i%2?fur:stripe,...curl[i],.020,.020,.020,tail);
+      }
+      const receive=new T.Object3D();receive.position.set(-.135,.032,.08);group.add(receive);
+      group.userData.receive=receive;
+      group.userData.cat={legs,tail,head};
+      break;
+    }
     case 'bubbles': {
       cylinder(paint,0,.043,0,.005,.086,.005);
       mesh(ring,cream,0,.105,0,.028,.028,.034);

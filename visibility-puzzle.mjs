@@ -44,7 +44,7 @@ export const puzzles=[
   {name:'Tutorial · Camry',vehicle:'2014 Toyota Camry',seed:184,actors:[
     {name:'Fawn',character:'fawn',kind:'tablet',x:-.37,z:.70,turn:2,
       response:'hits play on a cartoon ambulance. It has a siren roughly the size of a bus.'},
-    {name:'Kelly',character:'kelly',kind:'stand',accepts:'tablet',pose:4,x:.36,z:1.34,turn:0,payoff:'placard',
+    {name:'Kelly',character:'kelly',kind:'finish',accepts:'tablet',pose:4,x:.36,z:1.34,turn:0,payoff:'placard',
       cue:'has a pop-up rescue sign packed flat. She opens it when she hears a siren.',
       response:'hears the siren and springs up with a giant pop-up rescue sign.',goal:'raise her rescue sign',
       driver:'That sign just unfolded into an entire traffic department.'}
@@ -64,7 +64,7 @@ export const puzzles=[
     {name:'Kai',kind:'ball',accepts:'story',type:0,x:-.36,z:1.68,turn:1,
       cue:'has a rubber ball balanced on one finger. A loud shout could startle him.',
       response:'jolts at the shout and drops his rubber ball. It bounces like it has stairs to climb.'},
-    {name:'Alix',character:'alix',kind:'stand',accepts:'ball',pose:4,x:.43,z:1.68,turn:0,payoff:'bookCatch',
+    {name:'Alix',character:'alix',kind:'finish',accepts:'ball',pose:4,x:.43,z:1.68,turn:0,payoff:'bookCatch',
       cue:'has an open book big enough to catch a runaway ball.',
       response:'snaps her book around the ball like a bookmark and stands to complain.',goal:'catch the ball in her book',
       driver:'Did that kid just use a hardcover as a baseball mitt?'}
@@ -78,10 +78,10 @@ export const puzzles=[
     {name:'Victoria',character:'victoria',kind:'blocks',accepts:'plane',x:-.32,z:2.51,turn:2,
       cue:'balanced the last roof block on a ledge a paper plane could snag.',
       response:'watches the plane snag the roof and pull an entire subdivision off its foundations.'},
-    {name:'Jules',kind:'stand',accepts:'blocks',type:3,pose:4,x:.42,z:2.51,turn:0,payoff:'blockCatch',
-      cue:'needs a little roof to finish a crown.',
-      response:'catches the airborne roof and rises wearing the top floor.',goal:'stand up wearing the roof block',
-      driver:'That house has legs. Has it always had legs?'}
+    {name:'Jules',kind:'finish',accepts:'blocks',type:3,pose:3,x:.42,z:2.51,turn:2,payoff:'mudSplat',toy:'catapult',
+      cue:'is lying beside a mud-loaded catapult. A falling roof block could hit its trigger.',
+      response:'watches the roof block hit the catapult lever. The mud lands on the windshield.',goal:'launch mud onto the windshield',
+      driver:'Was that mud? I specifically asked for the underbody wash.'}
   ]},
   {name:'Level 4 · Explorer',vehicle:'2019 Ford Explorer',seconds:50,seed:207,actors:[
     {name:'Mika',kind:'truck',type:0,pose:2,x:-.29,z:.75,turn:2,
@@ -92,7 +92,7 @@ export const puzzles=[
     {name:'Victoria',character:'victoria',kind:'blocks',accepts:'ball',x:-.29,z:2.61,turn:2,
       cue:'left a gap right at rubber-ball height under her tall stack of houses.',
       response:'loses the bottom block to the ball and launches the roof like a ski jumper.'},
-    {name:'Solveig',character:'solveig',kind:'stand',accepts:'blocks',x:.46,z:2.85,turn:0,payoff:'beanstalk',
+    {name:'Solveig',character:'solveig',kind:'finish',accepts:'blocks',x:.46,z:2.85,turn:0,payoff:'beanstalk',
       cue:'has a sealed seed pot that needs a falling block to crack it open.',
       response:'grows a three-metre beanstalk the moment the roof cracks her pot.',goal:'grow a beanstalk into the driver’s view',
       driver:'Is that a tree? How long was I on the phone?'}
@@ -107,16 +107,16 @@ export const puzzles=[
     {name:'Kai',kind:'fish',accepts:'watering',type:0,pose:2,x:-.31,z:1.75,turn:2,
       cue:'is peering into a nearly full bucket. A pour would tip it over the brim.',
       response:'sees the bucket overflow and a fish the size of a throw pillow flop out.'},
-    {name:'Ari',kind:'pinwheel',accepts:'fish',type:0,x:-.31,z:2.67,turn:2,
-      cue:'needs something broad, like a tail fin, to whack the pinwheel blades.',
-      response:'gets the blades slapped by a fish tail. The pinwheel goes into industrial fan mode.'},
-    {name:'Ellis',kind:'plane',accepts:'pinwheel',type:0,x:-.31,z:3.58,turn:2,
-      cue:'has a rolled-up rescue plan folded as a plane. It needs a gust to take off.',
-      response:'lets the fan lift the folded rescue plan into a loop.'},
-    {name:'Kelly',character:'kelly',kind:'stand',accepts:'plane',pose:4,x:.42,z:4.12,turn:0,payoff:'kite',
-      cue:'has kite string ready for the folded rescue plan when it flies past.',
-      response:'catches the plane and unfurls it into a kite big enough to signal a ferry.',goal:'unfurl her rescue kite',
-      driver:'A kite? There isn’t even enough wind to close my car door.'}
+    {name:'Ellis',kind:'ball',accepts:'fish',type:0,x:-.31,z:2.67,turn:2,
+      cue:'has a rubber ball teetering on a tray. A slap from a fish tail could knock it loose.',
+      response:'watches the fish swat the rubber ball off the tray like a seal at halftime.'},
+    {name:'Ari',kind:'pinwheel',accepts:'ball',type:0,x:-.31,z:3.58,turn:2,
+      cue:'has a giant pinwheel with a paddle low enough for a rolling ball to hit.',
+      response:'gets a ball right on the bottom paddle. The pinwheel goes into industrial fan mode.'},
+    {name:'Kelly',character:'kelly',kind:'finish',accepts:'pinwheel',pose:2,x:.42,z:3.20,turn:2,payoff:'bubbleCloud',toy:'bubbles',
+      cue:'is sitting with a freshly dipped bubble wand. All she needs is a big gust.',
+      response:'holds the wand in the gust and fills the whole driveway with bubbles.',goal:'send a cloud of bubbles over the hood',
+      driver:'Am I in a car wash? I didn’t put it in neutral.'}
   ],decoys:[
     {name:'Bea',kind:'fish',accepts:'watering',output:'squeak',type:0,pose:2,x:.45,z:.83,turn:2,
       cue:'has a bucket with a tiny rubber bath toy.',
@@ -140,7 +140,7 @@ export const puzzles=[
     {name:'Ari',kind:'ears',accepts:'tablet',type:0,x:.45,z:4.49,turn:0,
       cue:'is holding a weather balloon by the neck and covers their ears when a siren sounds.',
       response:'covers their ears and lets the weather balloon squeal away.'},
-    {name:'Leila',kind:'stand',accepts:'ears',type:6,pose:4,x:.29,z:3.57,turn:0,payoff:'balloonCatch',
+    {name:'Leila',kind:'finish',accepts:'ears',type:6,pose:4,x:.29,z:3.57,turn:0,payoff:'balloonCatch',
       cue:'wears a balloon string loop on one wrist and can snag the loose balloon.',
       response:'snags the balloon as it inflates into the world’s smallest weather station.',goal:'lift the runaway weather balloon',
       driver:'Is the weather happening in my driveway?'}
@@ -173,10 +173,10 @@ export const puzzles=[
     {name:'Ellis',kind:'plane',accepts:'ears',type:0,x:.46,z:3.91,turn:0,
       cue:'has a plane balanced in the path of the balloon’s escaping air.',
       response:'lets the balloon’s air send the paper plane up like it has a jet engine.'},
-    {name:'Sam',kind:'stand',accepts:'plane',type:4,pose:4,x:.27,z:4.88,turn:0,payoff:'planeCatch',
-      cue:'can catch the plane if it makes a low pass.',
-      response:'stands for a low flyby and wears the paper plane as a pilot hat.',goal:'stand up to catch the paper plane',
-      driver:'Flight control to driveway. We can see you.'}
+    {name:'Sam',kind:'finish',accepts:'plane',type:0,pose:2,x:.53,z:4.81,turn:0,payoff:'catHood',toy:'cat',
+      cue:'is holding a cat that’s about one low flyby away from looking for high ground.',
+      response:'lets go when the paper plane lands in their lap. The cat bolts onto the hood and stares down the driver.',goal:'get the cat to jump onto the hood',
+      driver:'Why is there a cat on my hood? Why do I feel like I owe it money?'}
   ],decoys:[
     {name:'Bea',kind:'ball',accepts:'water',output:'beachball',type:0,x:.46,z:.78,turn:2,
       cue:'has a slick beach ball that a splash could loosen.',
@@ -207,7 +207,7 @@ export const puzzles=[
       {name:'Nia',kind:'dino',accepts:'ears',type:0,x:.46,z:3.92,turn:0,
         cue:'has an electronic dinosaur with a sound sensor that can hear a balloon squeal.',
         response:'gets a roar from the dinosaur as the balloon screams past its sound sensor.'},
-      {name:'Sam',kind:'stand',accepts:'dino',type:0,pose:2,x:.46,z:4.57,turn:0,jump:.36,payoff:'dinoCatch',
+      {name:'Sam',kind:'finish',accepts:'dino',type:0,pose:2,x:.46,z:4.57,turn:0,jump:.36,payoff:'dinoCatch',
         cue:'knows the dinosaur roar means the walk-on music just started.',
         response:'jumps with the toy dinosaur like a wrestling champion hoisting a belt.',goal:'jump into view with the dinosaur',
         driver:'Is that a dinosaur wrestler? Put me down for ringside.'}
@@ -256,6 +256,9 @@ export function reactionFailure(source,target){
 export function reactionSuccess(target){
   return `${target.nickname} ${target.puzzleResponse}`;
 }
+export function reactionHint(source){
+  return `Who nearby could react to ${source.nickname} sending ${signals[signal(source)]}?`;
+}
 
 // The first actor is the starter. Each handoff needs a nearby recipient and
 // the specific signal their toy, pose or reaction is primed to respond to.
@@ -271,7 +274,7 @@ export function traceReaction(actors){
     steps.push({from,to,kind:source.puzzleKind});
     if(used.has(to))return {steps,outcome:'loop'};
     if(!target.puzzleInput||signal(source)!==target.puzzleInput)return {steps,outcome:'mismatch'};
-    if(target.puzzleKind==='stand')return {steps,outcome:'stand'};
+    if(target.puzzleKind==='finish')return {steps,outcome:'finish'};
     from=to;
   }
   return {steps,outcome:'miss'};

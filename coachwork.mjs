@@ -286,6 +286,7 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
     return vec(x,waist(d)-depression,zAt(d,u));
   };
   grid(g,paint,20,10,(u,t)=>hoodAt(2*u-1,t),hoodFaces);
+  g.userData.hoodPoint=hoodAt;
   for(const s of [-1,1])tube(g,samples(15,t=>hoodAt(s*.965,t)),seam,.004);
   function face(front,u,t,offset=0){
     const d=front?0:L,wall=sideAt(d,t,1),wid=wall.x;
@@ -451,7 +452,8 @@ export function buildCoachwork(p,sizes,style,paint,hoodFaces,topEye=sizes.eyeHei
     return vec(s*mix(lo.x,hi.x,t),mix(waist(base*L),hi.y,t)+.019*(1-s*s),
       mix(zAt(base*L,s),-cap*L,t)+(cap>base?1:-1)*.039*(1-s*s)*Math.sin(Math.PI*t));
   }
-  g.userData.windshield=grid(g,clearGlass,18,8,(u,t)=>across(A,Ar,u,t));
+  g.userData.windshieldPoint=(u,t)=>across(A,Ar,u,t);
+  g.userData.windshield=grid(g,clearGlass,18,8,g.userData.windshieldPoint);
   g.userData.mirrorAnchor=across(A,Ar,.5,.87);
   grid(g,paint,28,12,(u,t)=>across(end,Dr,u,t));
   const backGlass=(u,t)=>{

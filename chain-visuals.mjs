@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {makeProp,waterDrops} from './play-props.mjs';
 import {directionAt} from './visibility-puzzle.mjs';
+import {createVehiclePayoffs,vehiclePayoffDuration} from './puzzle-payoffs.mjs';
 
 const {lerp,smoothstep}=T.MathUtils;
 const sinBeat=(progress,moving)=>moving?Math.sin(progress*Math.PI):0;
@@ -164,23 +165,6 @@ export function createChainVisuals(root){
   }
   const signHandle=new T.Mesh(new T.CylinderGeometry(.012,.012,1,8),new T.MeshStandardMaterial({color:0x476752}));
   placard.add(sign,signHandle);
-  const kite=new T.Group(),sail=new T.Group();
-  const tips=[[0,.36],[-.26,.13],[0,-.42],[.26,.13]];
-  for(const [i,color] of [0xff6e65,0xf2d55d,0x61bdaf,0xece5bd].entries()){
-    const a=tips[i],b=tips[(i+1)%4];
-    const panel=new T.BufferGeometry();
-    panel.setAttribute('position',new T.Float32BufferAttribute([0,0,.06,...a,0,...b,0],3));
-    panel.computeVertexNormals();
-    sail.add(new T.Mesh(panel,new T.MeshStandardMaterial({color,roughness:.83,side:T.DoubleSide})));
-  }
-  const tailRibbon=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3([
-    new T.Vector3(0,-.41,0),new T.Vector3(.06,-.54,.06),new T.Vector3(-.06,-.68,-.043),new T.Vector3(.11,-.83,.02)
-  ]),16,.014,5,false),new T.MeshStandardMaterial({color:0xffb454}));
-  sail.add(tailRibbon);
-  const kiteLine=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3(),new T.Vector3()]),
-    new T.LineBasicMaterial({color:0xf1dfb3}));
-  kiteLine.frustumCulled=false;
-  kite.add(sail,kiteLine);
   const bookCatch=new T.Group(),catchBook=makeProp('book',0x725ba1,2.3);
   const caughtBall=makeProp('ball',0xf29146,1.21);
   catchBook.rotation.x=Math.PI/3.1;
@@ -201,15 +185,11 @@ export function createChainVisuals(root){
   }
   const tip=vinePath.getPoint(1);
   oval(beanstalk,leafGreen,tip.x,tip.y,tip.z,.068,.088,.055);
-  const blockCatch=new T.Group();
-  const blockCrown=makeProp('blocks',0xf25b46,1.35);
-  const houseCrown=makeProp('house-blocks',0xe48760,1.24);
-  blockCatch.add(blockCrown,houseCrown);
   const balloonCatch=makeProp('balloon',0xf35882,1.55);
-  const planeCatch=makeProp('plane',0xffdf88,1.66);
   const dinoCatch=makeProp('dinosaur',0x83bd55,1.76);
+  const vehiclePayoffs=createVehiclePayoffs(root);
   const visuals={water,ball,blocks,ears,pinwheel,lecture,plane,dino,truck,watering,fish,tablet,story,bell,clipboard,
-    beanstalk,placard,kite,bookCatch,blockCatch,balloonCatch,planeCatch,dinoCatch};
+    beanstalk,placard,bookCatch,balloonCatch,dinoCatch,...vehiclePayoffs.visuals};
   for(const [kind,object] of Object.entries(visuals)){
     object.name='chain-'+kind;
     object.userData.effect=kind;
@@ -227,6 +207,7 @@ export function createChainVisuals(root){
   }
   function clear(){
     show(null);
+    vehiclePayoffs.clear();
     tower.visible=false;
     awardMotion=null;
     if(covering){covering.chainCoverEars=0;covering=null;}
@@ -248,8 +229,11 @@ export function createChainVisuals(root){
     const prop=anchor(sourceRig?.toy,source,.11);
     const emitsFromHead=kind==='story';
     const origin=emitsFromHead?anchor(sourceRig?.mouth??sourceRig?.head,source,height*.8):prop;
-    const receiveAtHead=target?.puzzleKind==='stand'||target?.puzzleKind==='story'||target?.puzzleKind==='play';
-    const end=target?anchor(receiveAtHead?targetRig?.head:targetRig?.toy??targetRig?.head,target,target.height*.56):origin;
+    const receiveAtHead=target?.puzzleKind==='finish'||target?.puzzleKind==='story'||target?.puzzleKind==='play';
+    const jokeProp=targetRig?.toy;
+    const receiver=vehiclePayoffDuration[target?.puzzlePayoff]?jokeProp?.userData.receive??targetRig?.foam??jokeProp:
+      receiveAtHead?targetRig?.head:jokeProp??targetRig?.head;
+    const end=target?anchor(receiver,target,target.height*.56):origin;
     function send(object,t,lift=0,side=0,start=origin,stop=end){
       object.position.lerpVectors(start,stop,t);
       object.position.x+=dz*side;
@@ -472,48 +456,31 @@ export function createChainVisuals(root){
   }
   // After the sightline check passes, stage the payoff at the winning child.
   // The scene can then show the same object from the driver's seat.
-  function award({kind,child,head,source,pot,time}){
+  function award(prize){
     clear();
+    const {kind,child,head,pot,time}=prize;
     const yaw=child.turn*Math.PI/2;
-    if(kind==='beanstalk'){
-      show('beanstalk');
+    show(kind);
+    if(prize.route){
+      vehiclePayoffs.start(prize);
+    }else if(kind==='beanstalk'){
       beanstalk.position.copy(pot);
       beanstalk.scale.y=.001;
       awardMotion={time};
     }else if(kind==='placard'){
-      show('placard');
       placard.position.copy(head).add(new T.Vector3(0,.17,0));
       placard.rotation.y=Math.atan2(-child.x,-child.z);
       sign.scale.set(.2,.85,1);
       awardMotion={time,child,head};
-    }else if(kind==='kite'){
-      show('kite');
-      sail.position.copy(head).add(new T.Vector3(.19,.44,.15));
-      sail.rotation.y=Math.atan2(-child.x,-child.z);
-      awardMotion={time,child,head};
-    }else if(kind==='blockCatch'){
-      show('blockCatch');
-      houseCrown.visible=source?.activity?.prop==='house-blocks';
-      blockCrown.visible=!houseCrown.visible;
-      blockCatch.position.copy(head);
-      blockCatch.rotation.set(0,yaw,.11);
     }else if(kind==='balloonCatch'){
-      show('balloonCatch');
       balloonCatch.position.copy(head);
       balloonCatch.position.x+=.11*Math.cos(yaw);
       balloonCatch.position.z-=.11*Math.sin(yaw);
       balloonCatch.rotation.set(0,yaw,-.37);
     }else if(kind==='bookCatch'){
-      show('bookCatch');
       bookCatch.position.copy(head).add(new T.Vector3(.11,.04,0));
       bookCatch.rotation.set(-.15,yaw,.23);
-    }else if(kind==='planeCatch'){
-      show('planeCatch');
-      planeCatch.position.copy(head);
-      planeCatch.position.y+=.025;
-      planeCatch.rotation.set(-.16,yaw-.52,.12,'YXZ');
     }else if(kind==='dinoCatch'){
-      show('dinoCatch');
       dinoCatch.position.copy(head);
       dinoCatch.position.y+=.02;
       dinoCatch.rotation.set(-.27,yaw+.40,.15,'YXZ');
@@ -539,6 +506,7 @@ export function createChainVisuals(root){
       tower.rotation.z=moving?Math.sin(age*9)*.145*rise:.075;
       tower.rotation.x=moving?Math.sin(age*7)*.062*rise:0;
     }
+    vehiclePayoffs.update(time,moving);
     if(!awardMotion)return;
     const age=Math.max(0,time-awardMotion.time)/1000;
     if(beanstalk.visible){
@@ -555,18 +523,6 @@ export function createChainVisuals(root){
       signHandle.position.copy(hand).lerp(base,.5);
       signHandle.scale.y=upright.length();
       signHandle.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),upright.normalize());
-    }else if(kite.visible){
-      const {child,head}=awardMotion,open=moving?smoothstep(age,0,.75):1;
-      const sway=moving?Math.sin(age*4.8)*.13:0;
-      sail.position.copy(head).add(new T.Vector3(.19+sway,.18+.48*open,.15));
-      sail.scale.setScalar(.25+.75*open);
-      sail.rotation.z=.14+sway;
-      const hand=prizeHand(child),end=sail.position;
-      const positions=kiteLine.geometry.attributes.position;
-      positions.setXYZ(0,hand.x,hand.y,hand.z);
-      positions.setXYZ(1,(hand.x+end.x)*.5,(hand.y+end.y)*.5-.06,(hand.z+end.z)*.5+.09);
-      positions.setXYZ(2,end.x,end.y,end.z);
-      positions.needsUpdate=true;
     }
   }
 

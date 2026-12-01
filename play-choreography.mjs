@@ -4,7 +4,7 @@ export const heldGrip={
   pinwheel:[0,.054,0],binoculars:[0,.029,-.004],bubbles:[0,.049,0],
   plane:[0,.036,-.043],blaster:[0,.050,-.024],doll:[0,.038,-.022],book:[0,.013,-.064],
   seedlings:[.075,.060,.023],tablet:[.077,.015,-.048],clipboard:[.079,.012,-.052],
-  'house-blocks':[.089,.047,-.067],'watering-can':[0,.144,-.105],
+  'house-blocks':[.089,.047,-.067],'watering-can':[0,.144,-.105],cat:[0,.12,.024],
   'desk-bell':[0,.094,0],story:[0,0,0]
 };
 export const floorGrip={
@@ -13,10 +13,10 @@ export const floorGrip={
   blocks:[-.067,.121,.013],chalk:[0,.034,0],
   seedlings:[.076,.072,.026],tablet:[.042,.050,.003],clipboard:[.023,.049,-.011],
   'house-blocks':[.089,.045,-.082],'watering-can':[0,.144,-.105],
-  'desk-bell':[0,.094,0],story:[0,.070,.021]
+  'desk-bell':[0,.094,0],catapult:[0,.137,.106],story:[0,.070,.021]
 };
 export const twoHands=(pose,prop)=>pose===1&&(prop==='ball'||prop==='truck')||
-  prop==='binoculars'||prop==='story'||pose===4&&prop==='book';
+  prop==='binoculars'||prop==='story'||prop==='cat'||pose===4&&prop==='book';
 
 const ease=(x)=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
 const hold=(t,start,up,down,end)=>ease((t-start)/(up-start))*(1-ease((t-down)/(end-down)));
