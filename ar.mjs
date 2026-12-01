@@ -1606,25 +1606,8 @@ function updateSpeech() {
 }
 function updatePuzzleDriverSpeech(){
   const bubble=$('puzzleDriverSpeech');
-  bubble.hidden=mode!=='3d'||!puzzle||puzzle.phase==='left'||puzzle.phase==='intro'||!bubble.textContent;
-  if(bubble.hidden)return;
-  const {clientWidth:width,clientHeight:height}=screen;
-  const {offsetWidth:bubbleWidth,offsetHeight:bubbleHeight}=bubble;
-  if(driver){
-    bubble.dataset.tail='bottom';
-    bubble.style.left='12px';
-    bubble.style.top=Math.max(6,height-bubbleHeight-15)+'px';
-    return;
-  }
-  const mouth=driverHead.localToWorld(v(0,-.042,.095)).project(camera);
-  const x=(1+mouth.x)*width/2,y=(1-mouth.y)*height/2;
-  const onRight=x+bubbleWidth+23<=width||x<width/2;
-  const left=T.MathUtils.clamp(onRight?x+13:x-bubbleWidth-13,6,width-bubbleWidth-6);
-  const top=T.MathUtils.clamp(y-bubbleHeight/2,6,height-bubbleHeight-6);
-  bubble.dataset.tail=onRight?'left':'right';
-  bubble.style.left=left+'px';
-  bubble.style.top=top+'px';
-  bubble.style.setProperty('--bubble-tail-y',T.MathUtils.clamp(y-top,8,bubbleHeight-8)+'px');
+  bubble.hidden=mode!=='3d'||!puzzle||puzzle.phase==='left'||puzzle.phase==='intro'||!bubble.firstChild;
+  if(!bubble.hidden)bubble.toggleAttribute('data-in-seat',driver);
 }
 // Pulse the ghost and its marker on touch as a pending-placement cue without
 // changing the model's size or hiding its fit against the edge of the wedge.
@@ -1819,11 +1802,13 @@ function setPuzzleControls(active){
     $('puzzleAimMarks').replaceChildren();
     $('puzzleTutorialCue').hidden=true;
     screen.removeAttribute('data-aiming');
+    setPuzzleDriverLine('');
     $('puzzleDriverSpeech').hidden=true;
   }
 }
 function startPuzzle(index){
   $('puzzleReview').close();
+  setPuzzleDriverLine('');
   gameAudio.stopPhone();
   gameAudio.setUrgency(0);
   clearPuzzleReaction();
@@ -1966,17 +1951,29 @@ function updatePuzzleCall(progress){
   gameAudio.phone(puzzle.urgency,caller.length+reply.length);
   setPuzzleDriverLine(reply);
 }
-function setPuzzleDriverLine(line){
-  showPuzzleText($('puzzleDriverSpeech'),`“${line}”`);
+function setPuzzleDriverLine(line,transcribe=true){
+  const bubble=$('puzzleDriverSpeech'),quote=line?`“${line}”`:'';
+  if(bubble.textContent===quote)return;
+  if(line&&transcribe){
+    // Reserve the final line breaks up front. The words appear in order
+    // while the inset and the width stay steady beside the aiming targets.
+    const words=quote.split(' '),delay=Math.min(62,640/words.length);
+    bubble.replaceChildren(...words.flatMap((word,index)=>{
+      const span=document.createElement('span');
+      span.textContent=word;
+      span.style.animationDelay=`${index*delay}ms`;
+      return index?[' ',span]:[span];
+    }));
+  }else bubble.textContent=quote;
+  // Read the complete caption as one announcement.
+  $('puzzleDriverAnnouncement').textContent=quote;
+  if(line)popPuzzleText(bubble);
 }
-function showPuzzleText(element,text){
-  if(element.textContent===text)return;
-  element.textContent=text;
+function popPuzzleText(element){
   if(reducedMotion.matches)return;
-  // Stamp a whole line in at once so the player can read it on the clock.
   for(const animation of element.getAnimations())if(animation.id==='puzzle-text')animation.cancel();
-  element.animate([{opacity:.68,translate:'0 3px'},{opacity:1,translate:'0 -1px',offset:.66},{translate:'0 0'}],
-    {duration:210,easing:'ease-out'}).id='puzzle-text';
+  element.animate([{scale:.97,opacity:.81},{scale:1.022,opacity:1,offset:.64},{scale:1,opacity:1}],
+    {duration:230,easing:'ease-out'}).id='puzzle-text';
 }
 function nextPuzzleLevel(){
   return puzzle.phase==='seen'&&puzzle.index+1<puzzles.length?puzzle.index+1:null;
@@ -2172,14 +2169,16 @@ function updatePuzzleControls(){
     puzzleAim.scale.setScalar(T.MathUtils.clamp(piece.radius+.15,.25,.38));
   }
   const prompt=$('puzzleRotateInstruction');
-  showPuzzleText(prompt,instruction);
   const note=$('puzzleTutorialNote');
   const early=puzzle.index===1;
   let guidance=lesson?.note??'';
   if(deadEnd)guidance=reactionDeadEnd(piece)+(early?' Tap the gold arrow to go back.':'');
   else if(mismatch)guidance=reactionFailure(piece,parked[mismatch.to])+(early?' Try another blue target.':'');
+  const changed=prompt.textContent!==instruction||note.textContent!==guidance;
+  if(prompt.textContent!==instruction)prompt.textContent=instruction;
   if(note.textContent!==guidance)note.textContent=guidance;
   note.hidden=!guidance;
+  if(changed&&!guide.hidden)popPuzzleText(prompt.parentElement);
   updatePuzzleAimMarks();
 }
 function puzzleIsEditable(time){
@@ -2322,7 +2321,7 @@ function tickPuzzlePreview(time){
 function showPuzzleReveal(time){
   puzzle.revealAt=null;
   puzzle.reviewAt=time+(reducedMotion.matches?0:950);
-  setPuzzleDriverLine(puzzle.revealLine);
+  setPuzzleDriverLine(puzzle.revealLine,false);
   groupFocus=null;
   driver=true;driverLookYaw=driverLookPitch=0;
   if(puzzle.payoffSight){
@@ -2458,6 +2457,7 @@ function tickPuzzle(time){
   }
   if(time>=deadline){
     puzzle.phase='left';
+    setPuzzleDriverLine('');
     updatePuzzleYardProgress();
     gameAudio.stopPhone();
     puzzleAim.visible=false;
