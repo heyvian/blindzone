@@ -50,7 +50,7 @@ The bundle is under `app/build/outputs/bundle/release/`. The test APK is under `
 
 ## iPhone
 
-The iPhone source kit includes the offline game assets and an Xcode project. Apple requires Xcode 26 or later with the iOS 26 SDK or later for App Store uploads. The iOS 17 deployment target is the oldest runtime supported by this project. [Apple SDK requirements](https://developer.apple.com/support/upcoming-requirements/requirement-20260428a)
+The iPhone source kit includes the offline game assets and an Xcode project. The separate `.xcarchive.zip` contains the unsigned iPhone build verified with Xcode 26.6. To prepare a submission, build a signed archive from the source kit using your Apple Developer team. Apple requires Xcode 26 or later with the iOS 26 SDK or later for App Store uploads. The iOS 17 deployment target is the oldest runtime supported by this project. [Apple SDK requirements](https://developer.apple.com/support/upcoming-requirements/requirement-20260428a)
 
 1. On a Mac with Xcode, unzip the kit and open `mobile/ios/BlindZone.xcodeproj`. If building from Git, prepare the shared assets first with `npm --prefix mobile ci` and `npm --prefix mobile run build` from the repository root.
 2. Sign in to Xcode with the Apple Developer account that will own the app. Register the bundle ID under that team and create the matching iOS app record in [App Store Connect](https://appstoreconnect.apple.com/). In the BlindZone target’s **Signing & Capabilities**, select your team and leave automatic signing enabled.
