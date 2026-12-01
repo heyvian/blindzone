@@ -2154,7 +2154,6 @@ function updatePuzzleControls(){
   const deadEnd=editable&&!lesson&&puzzle.previous!=null&&!puzzleCanContinue(piece);
   const mismatch=editable&&!lesson&&puzzle.plan.outcome==='mismatch'?puzzle.plan.steps.at(-1):null;
   guide.hidden=!editable&&!intro;
-  guide.toggleAttribute('data-aiming',editable);
   guide.toggleAttribute('data-back',goingBack);
   guide.toggleAttribute('data-dead-end',deadEnd||mismatch!==null);
   $('puzzleStatus').hidden=Boolean(lesson||mismatch);

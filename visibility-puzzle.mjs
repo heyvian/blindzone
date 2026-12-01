@@ -57,7 +57,7 @@ export const puzzles=[
   ],detours:[{from:'Fawn',to:'Ari',mismatch:'Kelly'}],tutorial:[
     {target:'Ari',note:'The gold ring marks Fawn. Aim her cartoon siren at the blue target.'},
     {target:'Kelly',note:'The siren startled Ari. See what happens when Ari sends the balloon toward Kelly.'},
-    {target:'Fawn',note:'Dead end! Kelly needs a siren. The gold arrow takes you back so you can try another branch.'},
+    {target:'Fawn',note:'Dead end! Kelly needs a siren. Use the gold arrow to try another branch.'},
     {target:'Kelly',note:'Try the other branch. Fawn’s siren can get Kelly to raise her rescue sign.'}
   ]},
   {name:'Level 2 · CR-V',vehicle:'2019 Honda CR-V',seconds:57,seed:321,intro:{host:'odin',

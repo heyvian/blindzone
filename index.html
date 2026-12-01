@@ -42,12 +42,19 @@
     <span class="puzzle-live-key">Colour = in the chain</span>
   </div>
   <div id="puzzleGuide" class="puzzle-guide" hidden>
-    <div role="status">
-      <strong id="puzzleRotateInstruction">Get ready</strong>
-      <p id="puzzleTutorialNote" hidden></p>
+    <span class="puzzle-guide-icon" aria-hidden="true">
+      <svg class="guide-aim" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5m8-5v4m-2-2h4"/></svg>
+      <svg class="guide-return" viewBox="0 0 24 24"><path d="m9 5-5 5 5 5m-5-5h11a4 4 0 0 1 0 8h-3"/></svg>
+      <svg class="guide-alert" viewBox="0 0 24 24"><path d="M12 5v8m0 4v1"/></svg>
+    </span>
+    <div class="puzzle-guide-body">
+      <div class="puzzle-guide-message" role="status">
+        <strong id="puzzleRotateInstruction">Get ready</strong>
+        <p id="puzzleTutorialNote" hidden></p>
+      </div>
+      <span id="puzzleAimKey" class="puzzle-aim-key" hidden>In reach</span>
+      <span id="puzzleBackKey" class="puzzle-back-key" hidden>Go back</span>
     </div>
-    <span id="puzzleAimKey" class="puzzle-aim-key" hidden>In reach</span>
-    <span id="puzzleBackKey" class="puzzle-back-key" hidden>Go back</span>
     <span id="puzzleKeyboardHint" class="puzzle-keyboard-hint">Use arrow keys to choose a target and Enter to aim. Press Backspace to go back one kid.</span>
   </div>
   <div class="screen" id="screen">
