@@ -30,6 +30,7 @@ import {styleCharacterPart,addCharacterClothes} from './character-clothes.mjs';
 // positive Z forward, and pavement at Y=0. The hood, seated eye and posed
 // bodies determine visibility. Animation and yard decoration stage the joke.
 const $ = id => document.getElementById(id);
+const nativeGame=document.documentElement.hasAttribute('data-native-game');
 const ft = value => value * .3048;
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const presets = Object.fromEntries(vehicles.map(vehicle => [vehicle.name,vehicle]));
@@ -91,7 +92,8 @@ sun.position.set(5,10,4);
 scene.add(sun);
 const screen = $('screen');
 const stage=screen.closest('.stage');
-const puzzleFullscreen=createPuzzleFullscreen(stage,$('puzzleFullscreen'),$('puzzleRotate'),pauseForRotation);
+const puzzleFullscreen=createPuzzleFullscreen(stage,$('puzzleFullscreen'),$('puzzleRotate'),pauseForRotation,{standalone:nativeGame});
+let rotationWaiting=false,appActive=true;
 const touchDefault=window.matchMedia('(pointer: coarse)');
 let touchInput=touchDefault.matches;
 let aimedTarget=null;
@@ -100,8 +102,11 @@ let renderer;
 try {
   renderer = new T.WebGLRenderer({alpha:true,antialias:true});
 } catch {
-  $('play').removeAttribute('data-home');
-  $('status').textContent = 'This browser could not start 3D. Try a browser with WebGL support.';
+  if(nativeGame)$('appLoading').textContent='3D could not start on this device. Close the game and try again.';
+  else{
+    $('play').removeAttribute('data-home');
+    $('status').textContent='This browser could not start 3D. Try a browser with WebGL support.';
+  }
   throw new Error('WebGL unavailable');
 }
 renderer.setPixelRatio(Math.min(devicePixelRatio,2.5));
@@ -1879,6 +1884,7 @@ function startPuzzle(index){
   $('puzzleBrief').hidden=introAccepted;
   updatePuzzleTargets();
   refresh();setView();
+  updatePuzzlePause();
   if(!stage.hasAttribute('data-immersive'))stage.scrollIntoView({block:'start'});
   focusPuzzle();
 }
@@ -2377,21 +2383,31 @@ function finishPuzzle(time){
   $('puzzleStatus').textContent=reactionSuccess(target)+' The driver stopped.';
 }
 function pauseForRotation(waiting){
+  rotationWaiting=waiting;
+  updatePuzzlePause();
+}
+function updatePuzzlePause(){
   if(!puzzle)return;
+  const waiting=rotationWaiting||(nativeGame&&(!appActive||document.hidden));
+  if(waiting===(puzzle.rotationPausedAt!=null))return;
   const now=performance.now();
   if(waiting){
     puzzle.rotationPausedAt=now;
     gameAudio.stopPhone();
   }else if(puzzle.rotationPausedAt!=null){
-    // A phone turn is time away from the controls. Shift the pending beats
-    // and camera move so the driver gives the player the same time to finish.
+    // Rotation and app switches both take the controls away. Use one pause
+    // clock so overlapping interruptions never extend the same round twice.
     const delay=now-puzzle.rotationPausedAt;
     if(puzzle.deadline!=null)puzzle.deadline+=delay;
     if(puzzle.introAt!=null)puzzle.introAt+=delay;
     if(puzzle.follow?.from)puzzle.follow.start+=delay;
     if(puzzle.preview)puzzle.preview.start+=delay;
+    if(puzzle.winAt!=null)puzzle.winAt+=delay;
+    if(puzzle.revealAt!=null)puzzle.revealAt+=delay;
+    if(puzzle.reviewAt!=null)puzzle.reviewAt+=delay;
+    if(puzzle.jump)puzzle.jump.start+=delay;
     puzzle.rotationPausedAt=null;
-    focusPuzzle();
+    if(!$('puzzleReview').open)focusPuzzle();
   }
 }
 function tickPuzzle(time){
@@ -2712,6 +2728,7 @@ function refreshRoundPanel(){
   const home=mode==='3d'&&!roundStarted&&!driver&&!puzzle;
   $('play').toggleAttribute('data-home',home);
   $('roundIntro').hidden=!home;
+  if(nativeGame)$('appContinue').hidden=unlockedPuzzle===0;
   $('driver').hidden=home;
   $('packingMenu').hidden=mode!=='3d'||!roundStarted||Boolean(puzzle);
   $('roundReview').hidden=mode!=='3d'||!reviewVisible||Boolean(puzzle);
@@ -3671,11 +3688,31 @@ $('revealDriver').onclick=()=>{
 };
 $('replayEnding').onclick=startEnding;
 $('startRound').onclick=beginRound;
-$('startPuzzle').onclick=event=>{
+function launchPuzzle(event,index){
   if(event.pointerType)touchInput=event.pointerType==='touch';
   puzzleFullscreen.enter();
-  startPuzzle(0);
-};
+  startPuzzle(index);
+}
+$('startPuzzle').onclick=event=>launchPuzzle(event,0);
+if(nativeGame){
+  const info=$('appInfo');
+  $('appContinue').onclick=event=>launchPuzzle(event,unlockedPuzzle);
+  $('openAppInfo').onclick=()=>info.showModal();
+  $('closeAppInfo').onclick=()=>info.close();
+  window.blindZoneSetActive=active=>{
+    appActive=active;
+    updatePuzzlePause();
+  };
+  document.addEventListener('visibilitychange',updatePuzzlePause);
+  window.blindZoneBack=()=>{
+    if(info.open)info.close();
+    else if($('puzzleRotate').open)$('puzzleRotate').querySelector('button').click();
+    else if($('puzzleReview').open)dismissPuzzleReview();
+    else if(puzzle)leavePuzzle();
+    else return false;
+    return true;
+  };
+}
 $('acceptPuzzleBrief').onclick=()=>{
   if(puzzle?.phase!=='intro'||puzzle.introAccepted)return;
   puzzle.introAccepted=true;
@@ -4071,7 +4108,7 @@ $('iosInstall').onclick = () => {
   $('installHelp').textContent = 'In Safari, open Share, tap Add to Home Screen, and turn on Open as Web App if offered.';
 };
 let xrSupported = false;
-navigator.xr?.isSessionSupported('immersive-ar').then(supported => {
+if(!nativeGame)navigator.xr?.isSessionSupported('immersive-ar').then(supported => {
   xrSupported = supported;
   $('ar').disabled = !supported;
 }).catch(()=>{});
@@ -4173,6 +4210,7 @@ new ResizeObserver(resize).observe(screen);
 choose('2016 Cadillac Escalade');
 setMode('3d');
 resize();
+if(nativeGame)$('appLoading').hidden=true;
 renderer.setAnimationLoop((time,frame) => {
   if(frame && hitSource) {
     const pose = frame.getHitTestResults(hitSource)[0]?.getPose(renderer.xr.getReferenceSpace());

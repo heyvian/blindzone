@@ -1,8 +1,8 @@
 // Short, wide layouts leave more space for the driveway and aim markers.
 // CSS fills the viewport immediately. Ask for native landscape when possible
 // and give portrait touch players a chance to rotate before play resumes.
-export function createPuzzleFullscreen(stage,button,rotate,onRotationPause){
-  let available=false,immersive=false;
+export function createPuzzleFullscreen(stage,button,rotate,onRotationPause,{standalone=false}={}){
+  let available=false,immersive=standalone;
   let entering=false,leaving=false,wasNative=false;
   let playing=false,portraitAllowed=false;
   let landscapeRequest;
@@ -21,7 +21,7 @@ export function createPuzzleFullscreen(stage,button,rotate,onRotationPause){
 
   function update(){
     stage.toggleAttribute('data-immersive',immersive);
-    button.hidden=!available;
+    button.hidden=standalone||!available;
     button.textContent=immersive?'Exit full screen':'Full screen';
     offerRotation();
   }
@@ -52,6 +52,7 @@ export function createPuzzleFullscreen(stage,button,rotate,onRotationPause){
   }
 
   function exit(){
+    if(standalone)return;
     immersive=false;
     wasNative=false;
     unlockLandscape();
@@ -82,7 +83,7 @@ export function createPuzzleFullscreen(stage,button,rotate,onRotationPause){
   function setAvailable(enabled){
     available=enabled;
     if(!enabled){playing=false;portraitAllowed=false;}
-    if(!enabled&&immersive)exit();
+    if(!enabled&&immersive&&!standalone)exit();
     else update();
   }
 

@@ -1,0 +1,11 @@
+/mobile/node_modules/
+/mobile/www/
+/mobile/android/.gradle/
+/mobile/android/build/
+/mobile/android/app/build/
+/mobile/android/local.properties
+/mobile/android/signing.properties
+/mobile/android/*.jks
+/mobile/ios/DerivedData/
+/mobile/ios/*.xcarchive/
+**/xcuserdata/

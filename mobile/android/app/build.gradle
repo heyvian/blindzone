@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace 'com.heyvian.blindzone'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.heyvian.blindzone'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    // Package the same offline campaign as iOS without copying it into source.
+    sourceSets.main.assets.srcDir(rootProject.file('../www'))
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('checkGameAssets') {
+    doLast {
+        if (!rootProject.file('../www/game.js').isFile()) {
+            throw new GradleException('Build the offline game first with npm --prefix mobile run build from the repository root.')
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn('checkGameAssets') }

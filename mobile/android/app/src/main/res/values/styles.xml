@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">The Blind Zone</string>
+    <color name="launch_background">#dcebd3</color>
+    <style name="GameTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+        <item name="android:colorAccent">#215d60</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>
