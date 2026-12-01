@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/ios-build.yml
+      - mobile/ios/**
 
 permissions:
   contents: read
