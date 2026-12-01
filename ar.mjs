@@ -1827,7 +1827,6 @@ function startPuzzle(index){
   $('puzzlePatience').hidden=index>=2;
   $('patience').value=1;
   $('puzzleLevel').value=index;
-  $('puzzleCall').open=false;
   $('puzzleGoal').textContent=`Get ${finish.name} to ${finish.goal}.`;
   $('puzzleGoalName').textContent=finish.name;
   $('puzzleGoalPin').setAttribute('aria-label',`Goal. ${finish.name}.`);
@@ -1908,14 +1907,10 @@ function updatePuzzleCall(progress){
   const [caller,reply]=puzzle.call[beat];
   gameAudio.setUrgency(beat/(puzzle.call.length-1));
   gameAudio.phone(puzzle.urgency,caller.length+reply.length);
-  $('puzzleCaller').textContent='Phone · “'+caller+'”';
   setPuzzleDriverLine(reply);
-  $('puzzlePressure').toggleAttribute('data-urgent',puzzle.urgency>=2);
 }
 function setPuzzleDriverLine(line){
-  const quote='“'+line+'”';
-  $('puzzleDriver').textContent='Driver · '+quote;
-  $('puzzleDriverSpeech').textContent=quote;
+  $('puzzleDriverSpeech').textContent=`“${line}”`;
 }
 function nextPuzzleLevel(){
   return puzzle.phase==='seen'&&puzzle.index+1<puzzles.length?puzzle.index+1:null;
@@ -2214,10 +2209,8 @@ function finishPuzzle(time){
   puzzle.preview=null;
   gameAudio.setScene('quiet');
   gameAudio.stopPhone();
-  $('puzzleCaller').textContent='';
-  $('puzzleDriver').textContent=$('puzzleDriverSpeech').textContent='';
+  $('puzzleDriverSpeech').textContent='';
   puzzle.revealLine=goal.driver;
-  $('puzzlePressure').removeAttribute('data-urgent');
   gameAudio.reaction(prize.kind);
   gameAudio.cue('win',puzzle.discovered.size===puzzle.toyCount);
   if(reducedMotion.matches)showPuzzleReveal(time);

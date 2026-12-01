@@ -224,12 +224,6 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
   padding: 7px 14px;
   border-bottom: 1px solid var(--console-border);
 }
-.puzzle-call { color: var(--console-muted); font-size: .76rem; }
-.puzzle-call[open] { flex-basis: 100%; }
-#puzzlePressure { margin-top: 4px; line-height: 1.3; }
-#puzzlePressure span, #puzzlePressure strong { display: block; }
-#puzzlePressure span { color: var(--console-muted); }
-#puzzlePressure[data-urgent] strong { color: var(--red); }
 #puzzlePatience { display: inline-flex; align-items: center; gap: 4px; color: var(--console-muted); font-size: .76rem; }
 #patience { width: 55px; height: 12px; }
 .puzzle-brief { flex: 0 0 100%; }
