@@ -593,6 +593,7 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 }
 :is(#puzzleReview, #puzzleRotate) .round-card { width: 100%; }
 :is(#puzzleReview, #puzzleRotate)::backdrop { background: #18271d9c; }
+#puzzleReviewCount { color: var(--yellow-light); font-size: 1.02rem; }
 #puzzleReviewYard { color: var(--yellow-light); font-weight: 700; }
 #puzzleReview .round-card { gap: 8px; }
 .puzzle-review-chain { min-width: 0; padding-top: 7px; border-top: 1px solid var(--console-border); }
@@ -607,6 +608,9 @@ button[aria-pressed=true]:focus-visible { outline: 3px solid #8adefb; outline-of
 @media (max-width: 690px) {
   .round-screen { padding: 15px; }
   .round-card { gap: 8px; }
+}
+@media (orientation: landscape) and (max-height: 420px) {
+  #puzzleReview .round-card { padding-block: 10px; gap: 6px; }
 }
 
 .readout {

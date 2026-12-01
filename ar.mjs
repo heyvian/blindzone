@@ -1835,6 +1835,9 @@ function startPuzzle(index){
   }
   clear(streetProps);obstacles=[];
   parked=layout.map(spec=>drawKid(spec,spec));
+  // The mission counts everyone who started in the blind zone, including
+  // the child who might rise into view to stop the driver.
+  const hiddenAtStart=hiddenKids().length;
   const boardEnd=Math.max(...parked.map(piece=>piece.z+piece.envelopes[piece.turn].far));
   const boardHeight=Math.max(...parked.map(piece=>piece.height))+.12;
   const vehicleBounds=new T.Box3().setFromObject(coachwork,true);
@@ -1845,7 +1848,7 @@ function startPuzzle(index){
   const goalPose=puzzleFinish(parked[goalIndex],level,parked.filter((_,i)=>i!==goalIndex));
   const goalSpace=goalPose.standing?[...solidParts(parked[goalIndex],goalPose.standing),...solidParts(goalPose.target,goalPose.standing)]:[];
   const tutorial=level.tutorial?.map(({target,note})=>({index:parked.findIndex(piece=>piece.nickname===target),note}));
-  puzzle={index,level,boardEnd,boardHeight,vehicleBounds,startIndex,goalIndex,selected:startIndex,moved:false,
+  puzzle={index,level,boardEnd,boardHeight,vehicleBounds,startIndex,goalIndex,hiddenAtStart,selected:startIndex,moved:false,
     phase:'intro',deadline:null,goalSpace,tutorial,tutorialStep:0,
     call:phoneCall(),beat:-1,trail:previousTrail,active:new Set(),discovered:new Set(),nearby:[],marks:[],
     toyCount:level.actors.length+(level.decoys?.length??0)-1};
@@ -1855,6 +1858,7 @@ function startPuzzle(index){
   $('patience').value=1;
   $('puzzleLevel').value=index;
   $('puzzleGoal').textContent=`Get ${finish.name} to ${finish.goal}.`;
+  $('puzzleHiddenCount').textContent=hiddenAtStart;
   $('puzzleGoalName').textContent=finish.name;
   $('puzzleGoalPin').setAttribute('aria-label',`Goal. ${finish.name}.`);
   $('puzzleKeyboardHint').textContent=tutorial?'Press Enter to follow the prompt. Press Backspace at the gold arrow to go back.':
@@ -1990,9 +1994,13 @@ function showPuzzleReviewChain(won){
 function showPuzzleReview(){
   const won=puzzle.phase==='seen';
   const name=parked[puzzle.goalIndex].nickname;
+  const vehicle=puzzle.level.name.split(' · ')[1];
+  const hidden=won?puzzle.hiddenAtStart:hiddenKids().length;
+  const kids=hidden===1?'kid':'kids';
   $('puzzleReviewTitle').textContent=won?(puzzle.index===puzzles.length-1?'Final boss cleared':'Level complete'):'The driver left';
-  $('puzzleReviewDescription').textContent=won?`${name} got the driver’s attention.`:
-    `${name} was still out of view when the driver pulled away.`;
+  $('puzzleReviewCount').textContent=won?`${hidden} hidden ${kids} protected.`:`${hidden} ${kids} still hidden.`;
+  $('puzzleReviewOutcome').textContent=won?`${name} got the driver’s attention before the ${vehicle} moved.`:
+    `From behind the ${vehicle}’s hood, the driveway looked empty.`;
   const count=puzzle.discovered.size;
   $('puzzleReviewYard').textContent=(won&&count===puzzle.toyCount?'★ Yard full · ':'')+`Yard toys ${count}/${puzzle.toyCount}`;
   showPuzzleReviewChain(won);
@@ -2562,7 +2570,6 @@ function refresh() {
   updateActivityClearance();
   const count=parked.length-visiblePlaced.length;
   for(const id of ['score','xrScore']) $(id).value=count;
-  if(puzzle)$('puzzleHiddenCount').textContent=count;
   $('hiddenCountLabel').textContent=puzzle?'kids the driver can’t see':'kids hidden';
   const best=personalBest();
   $('bestScore').textContent=best?'Your best '+best:'No score yet';
