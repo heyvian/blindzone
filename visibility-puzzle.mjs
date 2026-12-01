@@ -43,7 +43,7 @@ export function nearbyTargets(actors,from,previous){
 // timed levels ask them to spot and solve their own dead ends.
 export const puzzles=[
   {name:'Tutorial · Camry',vehicle:'2014 Toyota Camry',seed:184,intro:{host:'fawn',
-    line:'The boys wanted explosions. My cartoon has a siren. The Camry driver can’t see {count} kids. Wanna see how loud I made it?'},actors:[
+    line:'I made a kid disappear in my cartoon by drawing a hood over them. This Camry just did it to {count} of us. Cue the siren.'},actors:[
     {name:'Fawn',character:'fawn',kind:'tablet',x:-.37,z:.70,turn:2,
       response:'hits play on a cartoon ambulance. It has a siren roughly the size of a bus.'},
     {name:'Kelly',character:'kelly',kind:'finish',accepts:'tablet',pose:4,x:.36,z:1.34,turn:0,payoff:'placard',
@@ -61,7 +61,7 @@ export const puzzles=[
     {target:'Kelly',note:'Try the other branch. Fawn’s siren can get Kelly to raise her sign.'}
   ]},
   {name:'Level 2 · CR-V',vehicle:'2019 Honda CR-V',seconds:57,seed:321,intro:{host:'odin',
-    line:'I yelled so loud a moose dropped both its pancakes. This CR-V driver can’t see {count} kids. Want to hear how I did it?'},actors:[
+    line:'I played hide-and-seek with a moose. I spotted its antlers over the shed. The driver’s missing {count} kids. Any of you got antlers?'},actors:[
     {name:'Odin',character:'odin',kind:'story',x:-.36,z:.78,turn:2,
       response:'demonstrates how a moose yells into a megaphone.'},
     {name:'Kai',kind:'ball',accepts:'story',type:0,x:-.36,z:1.68,turn:1,
@@ -73,7 +73,7 @@ export const puzzles=[
       driver:'Did that kid just use a hardcover as a baseball mitt?'}
   ]},
   {name:'Level 3 · Renegade',vehicle:'2016 Jeep Renegade',seconds:54,seed:230,intro:{host:'victoria',
-    line:'I gave my block house a dog window. He can see who’s coming. This Jeep hides {count} whole kids. Who put the window up there?'},actors:[
+    line:'I lowered the window in my block house so the dog could see out. How many blocks do I take off a Jeep that hides {count} kids?'},actors:[
     {name:'Alix',character:'alix',kind:'lecture',x:-.32,z:.8,turn:2,
       response:'speed-reads so fast that loose pages peel off the book.'},
     {name:'Ellis',kind:'plane',accepts:'lecture',type:0,x:-.32,z:1.66,turn:1,
@@ -88,7 +88,7 @@ export const puzzles=[
       driver:'Was that mud? I specifically asked for the underbody wash.'}
   ]},
   {name:'Level 4 · Explorer',vehicle:'2019 Ford Explorer',seconds:50,seed:207,intro:{host:'solveig',
-    line:'At the island I can see my toes underwater. This driver can’t see {count} kids on dry land. Should I lend them my goggles?'},actors:[
+    line:'When my braid floats over my goggles, I tie it back so I can see. This hood is hiding {count} kids. Can you tie a hood back?'},actors:[
     {name:'Mika',kind:'truck',type:0,pose:2,x:-.29,z:.75,turn:2,
       response:'pushes a toy truck whose tiny suspension thinks it’s doing a monster-truck jump.'},
     {name:'Kai',kind:'ball',accepts:'truck',type:0,pose:2,x:-.29,z:1.68,turn:2,
@@ -107,7 +107,7 @@ export const puzzles=[
       response:'sends a beach ball wobbling away. It’s much too soft to topple wood.'}
   ],detours:[{from:'Mika',to:'June'}]},
   {name:'Level 5 · Escalade',vehicle:'2016 Cadillac Escalade',seconds:46,seed:299,intro:{host:'kelly',
-    line:'I put all {count} of us on the rescue list. We get the driver’s attention, then everybody gets a sticker. Even if you cried.'},actors:[
+    line:'On my safety plan, you get a sticker when I spot you. If the driver did the head count, they’d have {count} stickers left over.'},actors:[
     {name:'Solveig',character:'solveig',kind:'watering',x:-.31,z:.83,turn:2,
       recap:'pours a reservoir into the bucket.',
       response:'tips a watering can that seems to contain an entire municipal reservoir.'},
@@ -135,7 +135,7 @@ export const puzzles=[
       response:'floats a rubber bath toy out. It makes one small squeak and sits there.'}
   ],detours:[{from:'Solveig',to:'Bea'}]},
   {name:'Level 6 · Suburban',vehicle:'2023 Chevrolet Suburban',seconds:42,seed:227,intro:{host:'alix',
-    line:'On our field trip we had to count everyone before we left. The Suburban driver got zero. I got {count}. Show your work, please.'},actors:[
+    line:'I read that your brain fills in the blind spot in your eye. I think this driver filled in the whole driveway and left out {count} kids.'},actors:[
     {name:'Victoria',character:'victoria',kind:'blocks',x:-.3,z:.83,turn:2,
       recap:'sends her roof block sliding.',
       response:'takes the bottom block from a teetering tower and lets the roof skate down it.'},
@@ -175,7 +175,7 @@ export const puzzles=[
       response:'flips out one floppy foam page. It flops straight to the ground.'}
   ],detours:[{from:'Victoria',to:'Bea'},{from:'Noor',to:'Milo'}]},
   {name:'Level 7 · F-150',vehicle:'2019 Ford F-150 SuperCrew',seconds:41,seed:253,intro:{host:'fawn',
-    line:'I drew all {count} of us in one frame. Took me three hours. The F-150 driver thinks I drew an empty driveway.'},actors:[
+    line:'A boy looked at his phone through my whole cartoon, then asked what he missed. This driver can start with {count} kids.'},actors:[
     {name:'Sana',kind:'water',type:0,pose:2,x:-.36,z:.78,turn:2,
       recap:'fires the water gun.',
       response:'squirts a quick jet from the water gun.'},
@@ -219,7 +219,7 @@ export const puzzles=[
       response:'gets the foam plane up for about an inch. It folds over and lands on its nose.'}
   ],detours:[{from:'Sana',to:'Bea'},{from:'Jules',to:'Milo'}]},
   {name:'Final boss · Lifted Super Duty',vehicle:'Lifted Ford Super Duty',seconds:40,seed:253,intro:{host:'odin',
-    line:'I once hid {count} kids behind a dinosaur. Took me all morning to get it to sit down. This truck hid us just by parking.'},
+    line:'I once hid a whole class behind a dinosaur. Took me all morning to get it to sit down. This truck hid {count} kids just by parking.'},
     actors:[
       {name:'Kelly',character:'kelly',kind:'clipboard',x:-.36,z:.83,turn:2,
         recap:'flings her laminated rescue plan.',
