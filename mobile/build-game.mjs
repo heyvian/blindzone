@@ -39,7 +39,7 @@ const find=id=>elements.find(node=>attribute(node,'id')===id);
 const head=elements.find(node=>node.tagName==='head');
 const body=elements.find(node=>node.tagName==='body');
 setAttribute(elements.find(node=>node.tagName==='html'),'data-native-game');
-head.childNodes.find(node=>node.tagName==='title').childNodes[0].value='The Blind Zone';
+head.childNodes.find(node=>node.tagName==='title').childNodes[0].value='Blind Zone';
 
 for(const element of elements){
   if(element.tagName==='script'||element.tagName==='link'&&attribute(element,'rel')!=='stylesheet'||
@@ -60,7 +60,7 @@ for(const className of ['other-modes','readout']){
   setAttribute(node,'inert');
 }
 const intro=find('roundIntro').childNodes.find(node=>attribute(node,'class')==='round-card');
-intro.childNodes.find(node=>node.tagName==='h3').childNodes[0].value='The Blind Zone';
+intro.childNodes.find(node=>node.tagName==='h3').childNodes[0].value='Blind Zone';
 const introButtons=intro.childNodes.find(node=>attribute(node,'class')==='row');
 insert(introButtons,'<button id="appContinue" type="button" hidden>Continue campaign</button>');
 insert(intro,'<button id="openAppInfo" type="button">Privacy &amp; credits</button>');

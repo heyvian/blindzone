@@ -1,12 +1,12 @@
-# Submit The Blind Zone
+# Submit Blind Zone
 
 This release contains the eight-level offline campaign. It has a game menu, saved level progression, sound controls, and a built-in privacy page. The site’s research article, camera features, AR mode, and packing sandbox stay on the website.
 
 | Setting | Release value |
 |---|---|
-| App name | The Blind Zone |
+| App name | Blind Zone |
 | Android application ID and Apple bundle ID | `com.heyvian.blindzone` |
-| Store version and first build number | `1.0.0`, build `1` |
+| Store version and build number | `1.0.1`, build `2` |
 | Android | Android 10 and later, target API 36 |
 | Apple | iPhone, iOS 17 and later |
 | Suggested category | Games · Puzzle |
@@ -16,18 +16,18 @@ Confirm the display name and both identifiers are available in your developer ac
 
 ## Android
 
-The kit includes `BlindZone-1.0.0-play.aab`, signed with a new upload key for a first Play listing, and an installable debug APK for testing. Save the separately provided PKCS#12 upload key and its password securely for future updates. The public certificate is `BlindZone-android-upload-cert.pem`. Connect an Android phone with USB debugging enabled and run the command below to test the APK, or open it from the phone’s file manager.
+The kit includes `BlindZone-1.0.1-play.aab`, signed with the original Blind Zone upload key, and an installable debug APK for testing. Keep the separately provided PKCS#12 upload key and its password for future updates. The public certificate is `BlindZone-android-upload-cert.pem`. Connect an Android phone with USB debugging enabled and run the command below to test the APK, or open it from the phone’s file manager.
 
 ```sh
-adb install BlindZone-1.0.0-test.apk
+adb install -r BlindZone-1.0.1-test.apk
 ```
 
-For a Play record with an already registered upload key, sign `BlindZone-1.0.0-unsigned.aab` with that key. You can also choose your own key before first upload. Keep keys and passwords outside the repository. The commands prompt for the passwords.
+For a Play record registered with a different upload key, sign `BlindZone-1.0.1-unsigned.aab` with that key. You can also choose your own key before first upload. Keep keys and passwords outside the repository. The commands prompt for the passwords.
 
 ```sh
 keytool -genkeypair -v -keystore blindzone-upload.jks -alias blindzone-upload -keyalg RSA -keysize 2048 -validity 10000
-jarsigner -keystore blindzone-upload.jks -signedjar BlindZone-1.0.0-play.aab BlindZone-1.0.0-unsigned.aab blindzone-upload
-jarsigner -verify BlindZone-1.0.0-play.aab
+jarsigner -keystore blindzone-upload.jks -signedjar BlindZone-1.0.1-play.aab BlindZone-1.0.1-unsigned.aab blindzone-upload
+jarsigner -verify BlindZone-1.0.1-play.aab
 ```
 
 1. In [Play Console](https://play.google.com/console), create the game, let Play App Signing manage the distribution key, and upload the signed `.aab` to an internal testing release. For an app already in Play Console, use its existing registered upload key. [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)
@@ -60,7 +60,7 @@ The iPhone source kit includes the offline game assets and an Xcode project. The
 
 ## Listing text
 
-- **Name** — The Blind Zone
+- **Name** — Blind Zone
 - **Apple subtitle** — A driveway-sized blind spot
 - **Play short description** — Set off ridiculous chain reactions to get an oblivious driver to look.
 
@@ -68,9 +68,9 @@ The iPhone source kit includes the offline game assets and an Xcode project. The
 
 A driveway full of kids. One driver who thinks it’s empty.
 
-In The Blind Zone, tap nearby kids to pass along a chain reaction. A paper plane can set off a block tower. A toy catapult can put mud on the windshield. A very unimpressed cat can end up on the hood. Follow the clues, backtrack when a branch fizzles, and get the driver’s attention before the car moves.
+In Blind Zone, tap nearby kids to pass along a chain reaction. A paper plane can set off a block tower. A toy catapult can put mud on the windshield. A very unimpressed cat can end up on the hood. Follow the clues, backtrack when a branch fizzles, and get the driver’s attention before the car moves.
 
-Start with a guided tutorial and work through eight vehicles, from a compact car to a lifted pickup. Find out how many kids the driver can’t see. The Blind Zone uses slapstick and toy-box chaos to make a point about the size of modern vehicles. Play offline and pick up where you left off.
+Start with a guided tutorial and work through eight vehicles, from a compact car to a lifted pickup. Find out how many kids the driver can’t see. Blind Zone uses slapstick and toy-box chaos to make a point about the size of modern vehicles. Play offline and pick up where you left off.
 
 **Apple keywords** — puzzle,chain reaction,blind spots,traffic,slapstick,vehicles
 
@@ -80,8 +80,8 @@ The full campaign runs offline. Open **Play tutorial**, tap **Start tutorial**, 
 
 ## Public URLs and final checks
 
-- Privacy policy — [The Blind Zone game privacy policy](https://heyvian.github.io/blindzone/mobile/privacy.html).
-- Support — [The Blind Zone game support](https://heyvian.github.io/blindzone/mobile/support.html). Verify both public URLs after GitHub Pages deploys the new files. Add the developer contact details or support email you want the stores to display.
+- Privacy policy — [Blind Zone privacy policy](https://heyvian.github.io/blindzone/mobile/privacy.html).
+- Support — [Blind Zone support](https://heyvian.github.io/blindzone/mobile/support.html). Verify both public URLs after GitHub Pages deploys the new files. Add the developer contact details or support email you want the stores to display.
 - Review the fictional vehicle slapstick and character dialogue when answering each rating questionnaire. A cast of children does not determine the intended audience on its own.
 - On one iPhone and one Android phone, test the tutorial and one timed level in airplane mode. Rotate the screen, switch apps and return during the countdown, turn sound off and relaunch, and verify Continue campaign restores the unlocked level.
 - Store screenshots in this kit are renders of the offline game at the requested pixel sizes in a browser harness. Check the installed app before submitting.
